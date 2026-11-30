@@ -42,7 +42,7 @@ By the end of this lecture you should be able to:
 * Work out output sizes from kernel size, stride, and padding
 * Describe a typical CNN and how it is trained (augmentation, transfer learning)
 * Give examples of CNNs in biomedicine, and their pitfalls
-* Describe how recurrent networks model sequences, and their limits
+* Describe how HMMs and recurrent networks model sequences, and their limits
 
 ## Why not just use an MLP?
 \large
@@ -270,6 +270,46 @@ Convolution works in **one dimension** too:
 - Validate on **external** data before trusting a model clinically
 
 # Recurrent neural networks
+
+```{r note-next-year, include=FALSE}
+# NOTE for next year: once the HMM lecture (hmm.Rmd) moves earlier in the course,
+# replace the next three HMM slides with a one-slide recap that refers back to it,
+# then lead into RNNs via "From HMMs to RNNs".
+```
+
+## Before RNNs: hidden Markov models
+\large
+The classic model for **sequences** (see the HMM lecture):
+
+- A **hidden** sequence of states follows a **Markov chain**: the next state depends only on the current one
+- We observe only the **emissions**, each depending on its own hidden state
+
+\center
+![](archFigs/basic-structure-of-a-hidden-markov-model.png){width=50%}
+
+## Example: the occasionally dishonest casino
+:::::: {.columns}
+::: {.column width="50%"}
+\large
+- **Observed:** die rolls
+- **Hidden:** fair or loaded die
+- **Transitions:** F $\rightarrow$ L 0.05; L $\rightarrow$ F 0.10
+- **Emissions:** the loaded die rolls a 6 half the time
+:::
+::: {.column width="50%"}
+![](archFigs/durbin_casino_2.png){width=95%}
+:::
+::::::
+
+## What an HMM gives you
+\Large
+- **Viterbi:** the most likely sequence of hidden states
+- **Forward--backward:** $P(\text{state} \mid \text{all data})$ at every position
+- **Baum--Welch (EM):** learn transitions and emissions from the data
+- Used for gene finding, CpG islands, protein families, chromatin states
+
+\vspace{0.2cm}
+An RNN keeps the **hidden state** idea, but makes it **continuous and learned**.
 
 ## From HMMs to RNNs
 \small

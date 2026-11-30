@@ -252,7 +252,19 @@ Networks have many weights, so they **overfit** easily:
 # Neural networks in R
 
 ## A toy example: job placement
-Technical knowledge (TKS) and communication skill (CSS) scores (rescaled to 0--1), and placement:
+\large
+Six students: technical knowledge score (TKS), communication skill score (CSS), both out of 100, and whether they were placed in a job:
+
+```{r toy-table, echo=FALSE}
+knitr::kable(data.frame(Student = 1:6,
+                        TKS = c(20, 10, 30, 20, 80, 30),
+                        CSS = c(90, 20, 40, 50, 50, 80),
+                        Placed = c("Yes", "No", "No", "No", "Yes", "Yes")),
+             align = "c")
+```
+
+## A toy example: job placement
+Rescale the scores to 0--1 (neural networks train best on small, similar-sized inputs):
 
 ```{r}
 df <- data.frame(TKS    = c(20, 10, 30, 20, 80, 30) / 100,
@@ -299,9 +311,18 @@ cat("\nHidden -> output\n"); print(round(w2, 2))
 Predict for three new students; threshold at 0.5:
 
 ```{r}
-test <- data.frame(TKS = c(30, 40, 85) / 100, CSS = c(85, 50, 40) / 100)
+test <- data.frame(TKS = c(30, 40, 85) / 100,
+                   CSS = c(85, 50, 40) / 100)
 prob <- predict(nn, test)
-cbind(test, prob = round(prob, 3), pred = ifelse(prob > 0.5, 1, 0))
+```
+
+```{r toy-pred-table, echo=FALSE}
+knitr::kable(data.frame(Student = c("A", "B", "C"),
+                        TKS = test$TKS * 100, CSS = test$CSS * 100,
+                        `P(placed)` = round(prob[, 1], 2),
+                        Prediction = ifelse(prob[, 1] > 0.5, "Placed", "Not placed"),
+                        check.names = FALSE),
+             align = "c")
 ```
 
 \large
@@ -340,6 +361,30 @@ cat("\nHidden -> output\n"); print(round(w2, 1))
 ```
 :::
 ::::::
+
+## Iris: neural network vs. PCA
+Recall PCA of iris (dimension reduction lecture). Each hidden neuron's input $z = b + \sum_j w_j x_j$ is also a **linear projection** of the four measurements:
+
+\scriptsize
+```{r iris-pca-nn, fig.show='hide'}
+w1 <- nn_iris$weights[[which.min(nn_iris$result.matrix["error", ])]][[1]]
+Z  <- cbind(1, as.matrix(iris_s[, 1:4])) %*% w1    # hidden-neuron inputs
+pca <- prcomp(iris_s[, 1:4])                      # same scaled data
+round(cor(Z, pca$x[, 1:2]), 2)                    # rows: hidden neurons H1-H3
+```
+
+## Iris: neural network vs. PCA
+```{r iris-pca-nn-plot, echo=FALSE, out.width="80%", fig.width=10, fig.height=3.8}
+cols <- c(setosa = "#F8766D", versicolor = "#00BA38", virginica = "#619CFF")
+par(mfrow = c(1, 2), mar = c(4, 4, 2, 1))
+plot(pca$x[, 1:2], pch = 21, bg = cols[iris$Species], main = "PCA (unsupervised)")
+legend("topright", names(cols), pt.bg = cols, pch = 21, bty = "n", cex = 0.8)
+plot(pca$x[, 1], Z[, 1], pch = 21, bg = cols[iris$Species], xlab = "PC1",
+     ylab = "Input to hidden neuron H1", main = "Neural network (supervised)")
+```
+
+\small
+All three hidden neurons **rediscover PC1** ($|r| \approx 0.97$--$0.99$), petal size. PCA finds it without labels; the network, from them.
 
 ## Tuning with caret: `nnet`
 \large
