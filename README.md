@@ -170,9 +170,9 @@ Trees and ensemble methods (Nov 16, 18, 23)
 Neural networks and deep learning (Nov 25, 30)
 
 * Feed-forward networks and deep learning
-* Convolutional neural networks
 * Aside: dynamic programming and hidden Markov models (sequence alignment, Viterbi, Baum-Welch)
-* Recurrent networks, attention, and transformers
+* Convolutional and recurrent neural networks
+* Attention and transformers
 * Application: biomarker development (revisited)
 
 Modern AI in biomedicine (Dec 2, 7, 9)

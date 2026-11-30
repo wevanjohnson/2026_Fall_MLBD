@@ -1,5 +1,5 @@
 ---
-title: "Sequence Models: Recurrent Networks, Attention, and Transformers"
+title: "Sequence Models: Attention and Transformers"
 author: |
   | W. Evan Johnson, Ph.D.
   | Professor, Division of Infectious Disease
@@ -33,7 +33,7 @@ img_path <- "tfFigs/"
 \Large
 By the end of this lecture you should be able to:
 
-* Explain how RNNs model sequences, where they fall short, and how attention fixes it
+* Explain where RNNs fall short, and how attention fixes it
 * Describe tokens and embeddings
 * Compute scaled dot-product attention by hand
 * Describe a transformer block, and encoder vs. decoder models
@@ -48,59 +48,13 @@ By the end of this lecture you should be able to:
 \vspace{0.2cm}
 Order matters, and the meaning of one element depends on **context**.
 
-# Recurrent neural networks
-
-## From HMMs to RNNs
-\small
-Both carry a **hidden state** along a sequence:
-
-| | **Hidden Markov model** | **Recurrent neural network** |
-| :--- | :--- | :--- |
-| Hidden state | one of a few **discrete** states | a **continuous vector** |
-| Update | transition **probabilities** | learned function: $h_t = f(Wx_t + Uh_{t-1} + b)$ |
-| Parameters | few, interpretable | many, learned by backprop |
-| Inference | exact (Viterbi, forward--backward) | a forward pass |
-| Best for | small data, known structure | large data, complex patterns |
-
-## Recurrent neural networks
+## Recap: recurrent neural networks
 \Large
-- For **sequential data**: text, time series, DNA and protein sequences
-- Standard networks assume **independent inputs**, but sequences have **dependencies**: in *"The cat sat on the \_\_\_"*, you need the previous words
-- A **hidden state** carries memory from one step to the next
+**RNNs** read a sequence one step at a time, carrying a **hidden state** forward:
+$$h_t = f(W x_t + U h_{t-1} + b)$$
 
-## RNN architecture
-\Large
-The same weights are applied at every time step $t$:
-
-- Input: $x_t$
-- Hidden state: $h_t = f(W x_t + U h_{t-1} + b)$
-- Output: $y_t = g(V h_t + c)$
-
-## Diagram of an RNN (unrolled)
-\center
-![](tfFigs/RNN-unrolled.png)
-
-## RNN for language translation
-![](tfFigs/recurrent_nn_1.png)
-
-## RNN for language translation
-\center
-![](tfFigs/recurrent_nn.png)
-
-## RNN for language translation
-\center
-![](tfFigs/recurrent_nn_encoder.png){width=80%}
-
-## RNN for language translation
-\center
-![](tfFigs/recurrent_nn_decoder.png){height=62%}
-
-## Challenges of RNNs
-\Large
-- **One step at a time:** can't be parallelized, so training is slow
-- **Vanishing/exploding gradients:** backpropagating through many steps multiplies many derivatives
-- **Memory fades:** hard to link words far apart
-- Partial fixes: **LSTM** and **GRU** cells
+- Slow: can't be parallelized
+- Memory fades over long sequences (vanishing gradients)
 
 ## From RNNs to transformers
 \Large
@@ -329,8 +283,7 @@ More on these **foundation models** next week.
 
 ## Summary
 \large
-* RNNs carry a hidden state step by step: slow, with fading memory
-* Transformers replace recurrence with attention over the whole sequence
+* Transformers replace step-by-step recurrence with attention over the whole sequence
 * Text becomes tokens; tokens become learned embedding vectors
 * Attention: each token takes a weighted average of all tokens, with weights $\text{softmax}(QK^T/\sqrt{d_k})$
 * Transformer blocks stack multi-head attention, feedforward layers, and residual connections
