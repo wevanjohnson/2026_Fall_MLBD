@@ -1,0 +1,350 @@
+---
+title: "Sequence Models: Recurrent Networks, Attention, and Transformers"
+author: |
+  | W. Evan Johnson, Ph.D.
+  | Professor, Division of Infectious Disease
+  | Director, Center for Data Science
+  | Associate Director, Center for Biomedical Informatics and Health AI
+  | Rutgers University -- New Jersey Medical School
+date: "`r Sys.Date()`"
+header-includes:
+  - \usepackage{amsmath}
+  - \usepackage{xcolor}
+  - \setbeamercolor{frametitle}{fg=black}
+  - \usepackage{graphicx}
+  - \usebackgroundtemplate{\includegraphics[width=\paperwidth]{tfFigs/RH_template_Page_2.png}}
+  - \addtobeamertemplate{frametitle}{\vspace*{.25in}}{\vspace*{.25in}}
+  - \setbeamerfont{frametitle}{size=\huge}
+  - \usepackage{tikz}
+output:
+  beamer_presentation
+classoption: aspectratio=169
+editor_options:
+  chunk_output_type: console
+tables: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, fig.align = "center", message = FALSE, warning = FALSE)
+img_path <- "tfFigs/"
+```
+
+## Learning objectives
+\Large
+By the end of this lecture you should be able to:
+
+* Explain how RNNs model sequences, where they fall short, and how attention fixes it
+* Describe tokens and embeddings
+* Compute scaled dot-product attention by hand
+* Describe a transformer block, and encoder vs. decoder models
+* Explain how an LLM generates text, and why it can be wrong
+
+## Sequences in biomedicine
+\Large
+- **Text:** clinical notes, pathology reports, the literature
+- **Biological sequences:** DNA, RNA, proteins
+- **Time series:** vital signs, ECG, longitudinal labs
+
+\vspace{0.2cm}
+Order matters, and the meaning of one element depends on **context**.
+
+# Recurrent neural networks
+
+## From HMMs to RNNs
+\small
+Both carry a **hidden state** along a sequence:
+
+| | **Hidden Markov model** | **Recurrent neural network** |
+| :--- | :--- | :--- |
+| Hidden state | one of a few **discrete** states | a **continuous vector** |
+| Update | transition **probabilities** | learned function: $h_t = f(Wx_t + Uh_{t-1} + b)$ |
+| Parameters | few, interpretable | many, learned by backprop |
+| Inference | exact (Viterbi, forward--backward) | a forward pass |
+| Best for | small data, known structure | large data, complex patterns |
+
+## Recurrent neural networks
+\Large
+- For **sequential data**: text, time series, DNA and protein sequences
+- Standard networks assume **independent inputs**, but sequences have **dependencies**: in *"The cat sat on the \_\_\_"*, you need the previous words
+- A **hidden state** carries memory from one step to the next
+
+## RNN architecture
+\Large
+The same weights are applied at every time step $t$:
+
+- Input: $x_t$
+- Hidden state: $h_t = f(W x_t + U h_{t-1} + b)$
+- Output: $y_t = g(V h_t + c)$
+
+## Diagram of an RNN (unrolled)
+\center
+![](tfFigs/RNN-unrolled.png)
+
+## RNN for language translation
+![](tfFigs/recurrent_nn_1.png)
+
+## RNN for language translation
+\center
+![](tfFigs/recurrent_nn.png)
+
+## RNN for language translation
+\center
+![](tfFigs/recurrent_nn_encoder.png){width=80%}
+
+## RNN for language translation
+\center
+![](tfFigs/recurrent_nn_decoder.png){height=62%}
+
+## Challenges of RNNs
+\Large
+- **One step at a time:** can't be parallelized, so training is slow
+- **Vanishing/exploding gradients:** backpropagating through many steps multiplies many derivatives
+- **Memory fades:** hard to link words far apart
+- Partial fixes: **LSTM** and **GRU** cells
+
+## From RNNs to transformers
+\Large
+- **Transformers** look at the **entire sequence at once**, using **attention**
+- Introduced in *"Attention Is All You Need"* (Vaswani et al., 2017), for translation
+- Now the basis of ChatGPT, Claude, Gemini, protein models, and more
+
+# Tokens and embeddings
+
+## Tokens
+\Large
+Text is split into **tokens**: words or pieces of words, each with an integer ID.
+
+- e.g., *"Tuberculosis is curable"* $\rightarrow$ `Tub|erculosis| is| cur|able` (splits depend on the tokenizer)
+- A vocabulary of about 50,000--200,000 tokens covers any text
+- For DNA or proteins, tokens can be single bases or amino acids
+
+## Embeddings
+\Large
+Each token is mapped to a learned **vector** (hundreds to thousands of numbers):
+
+- Similar meanings $\rightarrow$ nearby vectors
+- Directions can carry meaning: $\text{king} - \text{man} + \text{woman} \approx \text{queen}$ (word2vec, Mikolov et al., 2013)
+- Embeddings are learned with the rest of the network
+
+# Attention
+
+## The key idea: attention
+\Large
+*"The patient started rifampin, but **it** caused a rash."*
+
+- What does **"it"** refer to? We need to look back at **"rifampin"**
+- **Attention:** each token **looks at every other token** and decides how much each one matters
+- The token's new representation is a **weighted average** of the others
+
+## Queries, keys, and values
+\Large
+Each token's embedding is multiplied by three learned matrices:
+
+- **Query** $q$: what am I looking for?
+- **Key** $k$: what do I contain?
+- **Value** $v$: what do I pass on?
+
+Attention weight of token $i$ on token $j$: softmax over $j$ of $q_i \cdot k_j / \sqrt{d_k}$.
+
+## Scaled dot-product attention
+\Large
+In matrix form, for all tokens at once:
+
+$$\text{Attention}(Q, K, V) = \text{softmax}\left( \frac{QK^T}{\sqrt{d_k}} \right) V$$
+
+- $QK^T$: similarity of every query with every key
+- $\sqrt{d_k}$: keeps the scores from growing with dimension
+- softmax (row by row): weights that sum to 1
+
+## Attention by hand
+Four tokens, $d_k = 3$, random $Q$, $K$, $V$:
+
+\scriptsize
+```{r attention}
+set.seed(1)
+tokens <- c("patient", "started", "rifampin", "it")
+Q <- matrix(rnorm(12), 4, 3, dimnames = list(tokens, NULL))
+K <- matrix(rnorm(12), 4, 3, dimnames = list(tokens, NULL))
+V <- matrix(rnorm(12), 4, 3, dimnames = list(tokens, NULL))
+
+softmax_rows <- function(S) exp(S) / rowSums(exp(S))
+W <- softmax_rows(Q %*% t(K) / sqrt(ncol(K)))    # attention weights
+colnames(W) <- tokens
+round(W, 2)                    # new representations: W %*% V
+```
+
+## Attention weights as a heatmap
+Row = the token doing the looking; each row sums to 1. (Random weights here; a trained model learns them.)
+
+```{r attention-heat, echo=FALSE, out.width="36%", fig.width=4.5, fig.height=4}
+par(mar = c(5, 6, 1, 1))
+image(1:4, 1:4, t(W[4:1, ]), col = hcl.colors(30, "Blues", rev = TRUE),
+      axes = FALSE, xlab = "attends to", ylab = "")
+axis(1, 1:4, tokens, las = 2, cex.axis = 0.8); axis(2, 1:4, rev(tokens), las = 1, cex.axis = 0.8)
+text(rep(1:4, each = 4), rep(4:1, 4), round(t(W), 2), cex = 0.8)
+```
+
+## The transformer block
+\large
+- **Multi-head attention:** several attention "heads" in parallel, each learning different relationships (grammar, reference, \ldots)
+- **Positional encoding:** adds word order (attention alone ignores order)
+- **Causal masking** (decoders): each token attends only to **earlier** tokens, so the model can't peek at the answer
+- **Feedforward network** applied to each token
+- **Residual connections** and **layer normalization** make deep stacks trainable
+- Stack the block dozens of times (e.g., 12 in BERT-base, 96 in GPT-3)
+
+## Transformers: encoder--decoder
+\center
+![](tfFigs/gpt_autocomplete.png){width=75%}
+
+## Transformer architecture
+\center
+![](tfFigs/transformers.png){height=70%}
+
+## Encoders and decoders
+\large
+| | **Encoder-only** | **Decoder-only** | **Encoder--decoder** |
+| :--- | :--- | :--- | :--- |
+| Example | BERT | GPT, Claude, Gemini | original transformer, T5 |
+| Sees | whole input, both directions | only earlier tokens | input, then output |
+| Good at | classifying, extracting | generating text | translating, summarizing |
+
+\vspace{0.1cm}
+\small
+Clinical example: an encoder (e.g., a clinical BERT) to pull diagnoses from notes; a decoder to draft a discharge summary.
+
+# Large language models
+
+## How LLMs are trained
+\large
+1. **Pretraining:** predict the next token, over trillions of tokens of text
+2. **Instruction tuning:** fine-tune on examples of questions and good answers
+3. **Learning from human feedback** (e.g., RLHF): prefer answers people rate as helpful and safe
+4. **Reasoning training** (newer models): reinforcement learning on problems with checkable answers (math, code) teaches step-by-step reasoning
+
+\vspace{0.2cm}
+Same transformer; the **data and objective** change at each stage.
+
+## Adapting an LLM to your task
+\Large
+Two routes, from cheap to expensive:
+
+1. **Change the input** (prompting): the model stays fixed
+2. **Change the model** (fine-tuning): update its weights on your own examples
+
+\vspace{0.2cm}
+Try prompting (and retrieval) first; fine-tune only when that is not enough.
+
+## Route 1: prompt engineering
+\center
+![](tfFigs/prompting.png){width=88%}
+
+\begin{minipage}{0.7\textwidth}\small
+Clear instructions; give \textbf{context} and \textbf{examples} (few-shot); ask it to reason step by step; let it call \textbf{tools}.
+
+\tiny Figures adapted from H.-Y. Lee, Generative AI course (2024).
+\end{minipage}
+
+## Better prompts: reasoning and context
+\center
+![](tfFigs/cot.png){width=70%}
+
+\begin{minipage}{0.7\textwidth}\small
+\textbf{Chain of thought:} ask the model to reason step by step, or break the task into sub-tasks. \textbf{Context:} give background, relevant data, and examples before the question.
+\end{minipage}
+
+## Retrieval-augmented generation (RAG)
+\Large
+- **Retrieve** relevant documents (guidelines, papers, a data dictionary) from a search index
+- **Insert** them into the prompt
+- The LLM answers **from that evidence**, and can cite it
+- Reduces hallucination and gives up-to-date, local knowledge without retraining
+
+## Route 2: fine-tuning
+\center
+![](tfFigs/finetuning.png){width=88%}
+
+\begin{minipage}{0.7\textwidth}\small
+Requires open weights, data, and GPUs. \textbf{Parameter-efficient} fine-tuning (e.g., LoRA; Hu et al., 2021) trains small low-rank updates instead of all the weights.
+\end{minipage}
+
+## GPT: a very advanced autocomplete
+\Large
+**GPT** = **G**enerative **P**retrained **T**ransformer. At its core, it predicts the next token:
+
+- Looks at **all** the previous tokens at once
+- Assigns **probabilities** to possible next tokens
+- Picks one, appends it, and repeats
+
+\vspace{0.1cm}
+"The best day of my life was \_\_\_": **the** (30\%), **when** (25\%), **because** (10\%), \ldots
+
+## Sampling and temperature
+The model outputs scores (logits); softmax with **temperature** $T$ turns them into probabilities:
+
+\footnotesize
+```{r temperature, fig.show='hide'}
+words  <- c("the", "when", "because", "my", "in", "spent")
+logits <- c(2.0, 1.8, 0.9, 0.7, 0.5, 0.1)
+softmax_T <- function(z, T) exp(z / T) / sum(exp(z / T))
+probs <- sapply(c(0.5, 1, 2), function(T) softmax_T(logits, T))
+dimnames(probs) <- list(words, paste("T =", c(0.5, 1, 2)))
+barplot(t(probs), beside = TRUE, legend.text = TRUE, ylab = "Probability")
+```
+
+## Sampling and temperature
+```{r temperature-plot, echo=FALSE, out.width="48%", fig.width=7, fig.height=4}
+barplot(t(probs), beside = TRUE, col = c("#0072B2", "grey60", "#D55E00"),
+        legend.text = TRUE, args.legend = list(bty = "n"), ylab = "Probability")
+```
+
+\large
+Low $T$: predictable, repetitive. High $T$: varied, but more likely to go off track.
+
+## Scale and cost
+\Large
+- **Parameters:** BERT-base 110 million; GPT-3 175 billion; today's frontier models are larger still
+- **Data:** trillions of tokens of text (and code, images)
+- **Scaling laws:** loss falls predictably as model size, data, and compute grow (Kaplan et al., 2020)
+- **Attention cost grows with $n^2$** (sequence length): long context windows are expensive
+- Open-weight models (e.g., Llama) can run **locally**, important for patient data
+
+## Why LLMs get things wrong
+\Large
+- **Hallucination:** fluent, confident, and false; it predicts *plausible* text, not *verified* text
+- **Knowledge cutoff:** knows only what was in its training data (unless given search or documents)
+- **Context window:** can only attend to a limited number of tokens
+- **Bias:** inherits the biases of its training data
+- **Always verify** facts, citations, and code
+
+## Transformers beyond text
+\large
+- **Images:** Vision Transformers (ViT; Dosovitskiy et al., 2021)
+- **Proteins:** protein language models (ESM; Rives et al., *PNAS* 2021); **AlphaFold2** uses attention to predict 3D structure (Jumper et al., *Nature* 2021; 2024 Nobel Prize in Chemistry)
+- **Genomics:** **Enformer** predicts gene expression from DNA sequence (Avsec et al., *Nature Methods* 2021)
+- **Single cells:** **Geneformer** (Theodoris et al., *Nature* 2023), scGPT
+
+\normalsize
+More on these **foundation models** next week.
+
+## Summary
+\large
+* RNNs carry a hidden state step by step: slow, with fading memory
+* Transformers replace recurrence with attention over the whole sequence
+* Text becomes tokens; tokens become learned embedding vectors
+* Attention: each token takes a weighted average of all tokens, with weights $\text{softmax}(QK^T/\sqrt{d_k})$
+* Transformer blocks stack multi-head attention, feedforward layers, and residual connections
+* Encoders (BERT) understand; decoders (GPT) generate
+* LLMs predict the next token: powerful, but they can hallucinate, so verify
+
+## Python companion
+\Large
+Attention and temperature by hand (`numpy`):
+
+`python/week8/transformers.ipynb`
+
+## Session Info
+\tiny
+```{r session}
+sessionInfo()
+```

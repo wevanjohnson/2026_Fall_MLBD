@@ -1,0 +1,438 @@
+---
+title: "Dynamic Programming and Hidden Markov Models"
+author: |
+  | W. Evan Johnson, Ph.D.
+  | Professor, Division of Infectious Disease
+  | Director, Center for Data Science
+  | Associate Director, Center for Biomedical Informatics and Health AI
+  | Rutgers University -- New Jersey Medical School
+date: "`r Sys.Date()`"
+header-includes:
+  - \usepackage{amsmath}
+  - \usepackage{xcolor}
+  - \setbeamercolor{frametitle}{fg=black}
+  - \usepackage{graphicx}
+  - \usebackgroundtemplate{\includegraphics[width=\paperwidth]{hmmFigs/RH_template_Page_2.png}}
+  - \addtobeamertemplate{frametitle}{\vspace*{.25in}}{\vspace*{.25in}}
+  - \setbeamerfont{frametitle}{size=\huge}
+  - \usepackage{tikz}
+output:
+  beamer_presentation
+classoption: aspectratio=169
+editor_options:
+  chunk_output_type: console
+tables: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, fig.align = "center", message = FALSE, warning = FALSE)
+img_path <- "hmmFigs/"
+```
+
+## Learning objectives
+\large
+By the end of this lecture you should be able to:
+
+* Explain **dynamic programming**: solve a big problem from optimal sub-problems
+* Align two sequences globally (Needleman--Wunsch) and locally (Smith--Waterman)
+* Describe a **hidden Markov model**: hidden states, transitions, emissions
+* Decode hidden states with **Viterbi** and **forward--backward**
+* Explain how **Baum--Welch** (EM) learns HMM parameters
+
+## Why this lecture?
+\Large
+- Biomedical data are often **sequences**: DNA, proteins, genomic tracks, time series
+- HMMs are the classic **probabilistic sequence model**, and the ancestor of RNNs
+- Baum--Welch is the **EM algorithm**, the same idea behind Gaussian mixture models (cf. k-means)
+- Dynamic programming powers alignment (BLAST, read mappers) and HMM inference
+
+## HMMs in my own research
+\center
+![](hmmFigs/weili_1.png){width=56%}
+
+\begin{minipage}{0.62\textwidth}\centering\small
+An HMM to find transcription factor binding regions in ChIP-chip tiling arrays (Li, Meyer \& Liu, \textit{Bioinformatics} 2005).
+\end{minipage}
+
+## HMMs in my own research
+\center
+![](hmmFigs/dsat0.png){width=62%}
+
+## HMMs in my own research
+\center
+![](hmmFigs/dsat.png){width=72%}
+
+\begin{minipage}{0.62\textwidth}\centering\small
+Raw signal (top), and the inferred ``bound'' state along the genome (bottom).
+\end{minipage}
+
+## HMMs across biomedicine
+\Large
+- **Gene finding:** exons, introns, intergenic regions (GENSCAN)
+- **CpG islands:** "island" vs. "background" DNA
+- **Protein families:** profile HMMs (Pfam, HMMER)
+- **Chromatin states** from histone marks (ChromHMM)
+- **Copy-number** segmentation; ion channels; disease progression over time
+
+# Dynamic programming
+
+## Dynamic programming
+\Large
+Solve a big problem by combining **optimal solutions to smaller sub-problems**, storing each one so it is computed only once.
+
+\center
+![](hmmFigs/shortest-subpath.png){width=55%}
+
+\large
+Every sub-path of a shortest path is itself a shortest path.
+
+## Sequence alignment
+\large
+Two DNA sequences: $x = $ CAGATGAGCA and $y = $ TCAATGAACA.
+
+\vspace{0.2cm}
+**Ungapped** alignment: 6 matches, 4 mismatches
+
+\center
+\begin{tabular}{cccccccccc}
+  C & A & G & A & T & G & A & G & C & A \\
+   &  &  & $\mid$ & $\mid$ & $\mid$ & $\mid$ &  & $\mid$ & $\mid$ \\
+  T & C & A & A & T & G & A & A & C & A \\
+\end{tabular}
+
+\vspace{0.3cm}
+\raggedright
+**Gapped** alignment ("$-$" = gap): 8 matches
+
+\center
+\begin{tabular}{ccccccccccc}
+$-$ & C & A & G & A & T & G & A & G & C & A \\
+  & $\mid$ & $\mid$ & & $\mid$ & $\mid$ & $\mid$ & $\mid$ & & $\mid$ & $\mid$ \\
+T & C & A & $-$ & A & T & G & A & A & C & A \\
+\end{tabular}
+
+## Scoring an alignment
+\large
+Score each aligned pair and add them up:
+$$S(a, b) = \begin{cases} +1 & a = b \text{ (match)} \\ -1 & a \neq b \text{ (mismatch)} \\ -2 & a \text{ or } b \text{ is a gap} \end{cases}$$
+
+- The gapped alignment above scores $8 - 1 - 2\cdot 2 = 3$
+- **Goal:** the alignment with the highest total score
+- Checking every possible alignment is hopeless: the number grows exponentially
+
+## Needleman--Wunsch (global alignment)
+\large
+Let $F(i, j)$ = best score aligning $x_1 \ldots x_i$ with $y_1 \ldots y_j$. Then
+
+$$F(i,j)=\max\begin{cases}
+F(i-1,j-1)+S(x_i,y_j) & \text{align } x_i \text{ with } y_j \\
+F(i-1,j)-2 & x_i \text{ with a gap} \\
+F(i,j-1)-2 & y_j \text{ with a gap}
+\end{cases}$$
+
+1. **Initialize:** $F(0,0) = 0$, $F(i,0) = -2i$, $F(0,j) = -2j$
+2. **Fill** the matrix, row by row
+3. **Trace back** from $F(n,m)$, following the choices that gave each maximum
+
+## Needleman--Wunsch example
+$x = $ TACATGC (columns), $y = $ TTCAGC (rows):
+
+\small
+\begin{center}
+\begin{tabular}{|c|rrrrrrrr|}\hline
+              &      &{\tt T}    &{\tt A}      &{\tt C} &{\tt A}     &{\tt T}     &{\tt G} &{\tt C}\\ \hline
+               & 0   & -2        &-4          & -6         &-8          & -10  & -12 & -14\\
+ \texttt{T} & -2  & {\bf 1} & -1 & -3 & -5 & -7 & -9 & -11\\
+ \texttt{T} & -4  & -1 & {\bf 0} & -2 & -4 & -4 & -6 & -8 \\
+ \texttt{C} & -6  & -3 & -2 & {\bf 1} & -1 & -3 & -5 & -5\\
+ \texttt{A} & -8  & -5 & -2 & -1 & {\bf 2} & {\bf 0} & -2 & -4 \\
+ \texttt{G} & -10 & -7 & -4 & -3 & 0 & 1 & {\bf 1} & -1 \\
+ \texttt{C} & -12 & -9 & -6 & -3 & -2 & -1 & 0 & {\bf 2}  \\\hline
+ \end{tabular}
+\end{center}
+
+Trace back the **bold** path (score 2):
+\begin{center}
+\begin{tabular}{ccccccc}
+T & A & C &  A &  T &  G & C \\
+$\mid$ &  & $\mid$ & $\mid$ & & $\mid$ & $\mid$\\
+T & T & C & A & $-$ & G & C \\
+\end{tabular}
+\end{center}
+
+## Needleman--Wunsch in R
+\scriptsize
+```{r nw}
+align_matrix <- function(x, y, gap = -2, local = FALSE){
+  x <- strsplit(x, "")[[1]]; y <- strsplit(y, "")[[1]]
+  F <- matrix(0, length(y) + 1, length(x) + 1, dimnames = list(c("", y), c("", x)))
+  if(!local){ F[1, ] <- gap * (0:length(x)); F[, 1] <- gap * (0:length(y)) }
+  for(i in 2:nrow(F)) for(j in 2:ncol(F)){
+    s <- ifelse(y[i-1] == x[j-1], 1, -1)
+    best <- max(F[i-1, j-1] + s, F[i-1, j] + gap, F[i, j-1] + gap)
+    F[i, j] <- if(local) max(0, best) else best      # Smith-Waterman floors at 0
+  }
+  F
+}
+F <- align_matrix("TACATGC", "TTCAGC")
+F[nrow(F), ncol(F)]                                  # optimal score: matches the table
+```
+
+## Smith--Waterman (local alignment)
+\Large
+Find the best-matching **pieces** of two sequences (e.g., a shared domain):
+
+- Add a **0** option: $F(i,j) = \max\{0,\ F(i-1,j-1)+S,\ F(i-1,j)-2,\ F(i,j-1)-2\}$
+- Initialize the first row and column to **0**
+- Trace back from the **largest** entry until you reach a 0
+
+## Smith--Waterman example
+\footnotesize
+```{r sw}
+align_matrix("TACATGC", "TTCAGC", local = TRUE)
+```
+
+\large
+Two best local alignments, each scoring 2: **CA**/**CA** and **GC**/**GC**.
+
+## Alignment in practice
+\Large
+- Real scoring uses **substitution matrices** (BLOSUM, PAM) and **affine gaps** (opening a gap costs more than extending it)
+- Dynamic programming is $O(nm)$: too slow for whole genomes
+- **BLAST** and read aligners (BWA, Bowtie) use fast heuristics to find seeds, then DP to extend them
+
+# Hidden Markov models
+
+## Hidden Markov models
+\large
+- A **hidden** sequence of states $y_1, \ldots, y_n$ follows a **Markov chain**: the next state depends only on the current one
+- We observe only the **emissions** $x_1, \ldots, x_n$, each depending only on its own state
+
+\center
+![](hmmFigs/basic-structure-of-a-hidden-markov-model.png){width=55%}
+
+## Example: the occasionally dishonest casino
+\center
+![](hmmFigs/durbin_casino_2.png){width=50%}
+
+\begin{minipage}{0.62\textwidth}\centering\small
+A casino usually uses a fair die, but sometimes switches to a loaded one. (Durbin et al., 1998)
+\end{minipage}
+
+## Example: the occasionally dishonest casino
+\Large
+- **Emissions** (observed): the die rolls
+- **Hidden states:** which die is in use (Fair or Loaded)
+- **Transitions:** $P(\text{F} \rightarrow \text{L}) = 0.05$, $P(\text{L} \rightarrow \text{F}) = 0.10$
+- **Emissions:** fair die 1/6 each; loaded die rolls a 6 half the time
+
+\vspace{0.2cm}
+**Goal:** infer which die was used, from the rolls alone.
+
+## Example: the occasionally dishonest casino
+\center
+![](hmmFigs/durbin_casino_3.png){width=78%}
+
+## Notation and three questions
+\large
+- Transition probabilities: $T_{kl} = P(y_{t+1} = l \mid y_t = k)$
+- Emission probabilities: $e_k(x) = P(x_t = x \mid y_t = k)$
+- Initial probabilities: $\pi_k = P(y_1 = k)$
+
+\vspace{0.2cm}
+1. **Decoding:** the single most likely state path? $\rightarrow$ **Viterbi**
+2. **Posterior:** $P(y_t = k \mid \mathbf{x})$ at each position? $\rightarrow$ **forward--backward**
+3. **Learning:** unknown $T$ and $e$? $\rightarrow$ **Baum--Welch** (EM)
+
+## The Viterbi algorithm
+\large
+Dynamic programming again. Let $V_k(t)$ = probability of the **best** path ending in state $k$ at time $t$:
+
+$$V_l(t) = e_l(x_t)\ \max_k \big\{ V_k(t-1)\, T_{kl} \big\}, \qquad V_k(1) = \pi_k\, e_k(x_1)$$
+
+- Store which $k$ achieved each max (a **pointer**)
+- At the end, start from $\max_k V_k(n)$ and **trace back**
+- In practice, work on the **log scale** (products of many small numbers underflow)
+
+## The casino data in R
+\footnotesize
+```{r casino-setup}
+d <- readLines("dierolls.txt")                    # line 1: rolls; line 2: true die
+x <- as.integer(strsplit(trimws(d[1]), " +")[[1]])
+truth <- strsplit(trimws(d[2]), " +")[[1]]
+T <- matrix(c(0.95, 0.05, 0.10, 0.90), 2, byrow = TRUE,
+            dimnames = list(c("F", "L"), c("F", "L")))
+E <- rbind(F = rep(1/6, 6), L = c(rep(1/10, 5), 1/2))
+init <- c(F = 0.5, L = 0.5)
+length(x); table(truth)
+```
+
+## Viterbi in R
+\footnotesize
+```{r viterbi}
+viterbi <- function(x, T, E, init){
+  n <- length(x); V <- matrix(-Inf, 2, n); ptr <- matrix(0L, 2, n)
+  V[, 1] <- log(init) + log(E[, x[1]])
+  for(t in 2:n) for(l in 1:2){
+    s <- V[, t-1] + log(T[, l])                    # best way to arrive in state l
+    ptr[l, t] <- which.max(s); V[l, t] <- max(s) + log(E[l, x[t]])
+  }
+  path <- integer(n); path[n] <- which.max(V[, n])
+  for(t in n:2) path[t-1] <- ptr[path[t], t]       # trace back
+  rownames(T)[path]
+}
+vit <- viterbi(x, T, E, init)
+mean(vit == truth)                                 # agreement with the true die
+```
+
+## Viterbi: pros and cons
+\Large
+- **Pro:** fast, and gives the single most likely path
+- **Con:** no measure of **uncertainty**: a position called "Loaded" might be 51\% or 99\% likely
+- For probabilities at each position: **forward--backward**
+
+## Forward--backward
+\large
+We want the posterior $P(y_t = k \mid \mathbf{x})$. Split the sequence at $t$:
+
+$$P(y_t = k \mid \mathbf{x}) = \frac{\overbrace{P(x_1,\ldots,x_t,\ y_t = k)}^{f_k(t)\ \text{(forward)}}\ \ \overbrace{P(x_{t+1},\ldots,x_n \mid y_t = k)}^{b_k(t)\ \text{(backward)}}}{P(\mathbf{x})}$$
+
+The Markov property makes both pieces **recursive**:
+
+$$f_l(t) = e_l(x_t)\sum_k f_k(t-1)\,T_{kl} \qquad b_k(t) = \sum_l T_{kl}\,e_l(x_{t+1})\,b_l(t+1)$$
+
+with $f_k(1) = \pi_k e_k(x_1)$ and $b_k(n) = 1$.
+
+## Forward--backward: why the recursions work
+\large
+Forward: sum over the previous state $k$, then use the HMM's two assumptions:
+\small
+\begin{align*}
+f_l(t) &= \sum_k P(x_1,\ldots,x_{t-1},\, y_{t-1}=k)\ P(y_t = l \mid y_{t-1}=k)\ P(x_t \mid y_t = l)\\
+       &= e_l(x_t) \sum_k f_k(t-1)\, T_{kl}
+\end{align*}
+
+\large
+- Markov chain: $y_t$ depends only on $y_{t-1}$
+- Emissions: $x_t$ depends only on $y_t$
+- Backward is the same argument, run from the end of the sequence
+- **Scale** each column to sum to 1 to avoid underflow; the scale factors give $\log P(\mathbf{x})$
+
+## Forward--backward in R
+\scriptsize
+```{r fb}
+forward_backward <- function(x, T, E, init){
+  n <- length(x); f <- matrix(0, 2, n); s <- numeric(n)
+  f[, 1] <- init * E[, x[1]]; s[1] <- sum(f[, 1]); f[, 1] <- f[, 1] / s[1]
+  for(t in 2:n){                                   # forward, scaled
+    f[, t] <- E[, x[t]] * (t(T) %*% f[, t-1])
+    s[t] <- sum(f[, t]); f[, t] <- f[, t] / s[t]
+  }
+  b <- matrix(1, 2, n)
+  for(t in (n-1):1)                                # backward, same scaling
+    b[, t] <- (T %*% (E[, x[t+1]] * b[, t+1])) / s[t+1]
+  list(post = f * b, f = f, b = b, s = s, loglik = sum(log(s)))
+}
+fb <- forward_backward(x, T, E, init)
+p_loaded <- fb$post[2, ]                           # P(loaded die | all rolls)
+mean(ifelse(p_loaded > 0.5, "L", "F") == truth)
+```
+
+## Posterior probability of the loaded die
+```{r fb-plot, echo=FALSE, out.width="85%", fig.width=10, fig.height=3.6}
+n <- length(x)
+par(mar = c(4, 4, 1, 1))
+plot(1:n, p_loaded, type = "n", ylim = c(0, 1), xlab = "Roll", ylab = "P(loaded)")
+rect(which(truth == "L") - 0.5, 0, which(truth == "L") + 0.5, 1, col = "grey85", border = NA)
+lines(1:n, p_loaded, lwd = 2, col = "#0072B2")
+lines(1:n, ifelse(vit == "L", 1.02, -0.02), col = "#D55E00", lwd = 2, type = "s")
+legend("topright", c("Posterior P(loaded)", "Viterbi path", "Truth: loaded (shaded)"),
+       col = c("#0072B2", "#D55E00", "grey70"), lwd = c(2, 2, 8), bty = "n", cex = 0.8)
+```
+
+## Learning the parameters: Baum--Welch
+\large
+What if $T$ and $e$ are **unknown**? Iterate (Baum--Welch = **EM**):
+
+1. **Guess** $T$, $e$, $\pi$
+2. **E-step:** run forward--backward to get
+    - $\gamma_k(t) = P(y_t = k \mid \mathbf{x})$ (state posteriors)
+    - $\xi_{kl}(t) = P(y_t = k, y_{t+1} = l \mid \mathbf{x}) \propto f_k(t)\,T_{kl}\,e_l(x_{t+1})\,b_l(t+1)$
+3. **M-step:** re-estimate from expected counts
+$$\hat T_{kl} = \frac{\sum_t \xi_{kl}(t)}{\sum_t \sum_{l'} \xi_{kl'}(t)}, \qquad \hat e_k(v) = \frac{\sum_{t:\,x_t = v}\gamma_k(t)}{\sum_t \gamma_k(t)}$$
+4. **Repeat** until the likelihood stops improving (a local maximum: try several starts)
+
+## Baum--Welch in R
+\scriptsize
+```{r bw, results='hide'}
+baum_welch <- function(x, T, E, init, iter = 500, tol = 1e-8){
+  ll_old <- -Inf
+  for(it in 1:iter){
+    r <- forward_backward(x, T, E, init); n <- length(x)
+    xi <- matrix(0, 2, 2)                                        # E-step
+    for(t in 1:(n-1))
+      xi <- xi + (r$f[, t] %o% (E[, x[t+1]] * r$b[, t+1])) * T / r$s[t+1]
+    T[] <- xi / rowSums(xi)                                      # M-step
+    for(k in 1:2)
+      E[k, ] <- sapply(1:6, function(v) sum(r$post[k, x == v])) / sum(r$post[k, ])
+    init[] <- r$post[, 1]
+    if(r$loglik - ll_old < tol) break; ll_old <- r$loglik
+  }
+  list(T = T, E = E, iterations = it)
+}
+E0 <- rbind(F = rep(1/6, 6), L = c(rep(0.14, 5), 0.30))            # rough starting guess
+T0 <- matrix(c(0.7, 0.3, 0.3, 0.7), 2, dimnames = dimnames(T))
+fit <- baum_welch(x, T0, E0, init)
+round(fit$E, 2); round(fit$T, 3)
+```
+
+## Baum--Welch: what did we learn?
+\scriptsize
+```{r bw-out, echo=FALSE, comment=""}
+round(fit$E, 2); round(fit$T, 3)
+```
+
+\normalsize
+- From 500 rolls alone, EM recovers a die that rolls 6 far more often, and "sticky" states (stay probabilities above 0.9)
+- Estimates are noisy with short sequences, and EM finds a **local** optimum
+- The same E-step/M-step idea fits **Gaussian mixture models**: soft clustering is EM, and k-means is its "hard" version
+
+## Practice problems (optional)
+\large
+Data in this folder: `dierolls.txt`, `dierolls2.txt`, `dierolls3.txt`, `DNAsequences.txt`
+
+1. Align the two *pha-4* gene sequences (*C. elegans* vs. *C. briggsae*, about 5000 bases) with Needleman--Wunsch and with Smith--Waterman. How do they differ?
+2. `dierolls.txt`: compare the Viterbi path and the forward--backward posterior with the true die
+3. `dierolls2.txt`: the loaded die's probabilities are unknown. Estimate them with Baum--Welch
+4. `dierolls3.txt`: both the loaded die and the transitions are unknown. Estimate both
+5. Derive the recursion for $P(y_t = k, y_{t+1} = l \mid \mathbf{x})$
+
+## References
+\large
+- Durbin, Eddy, Krogh \& Mitchison (1998). *Biological Sequence Analysis: Probabilistic Models of Proteins and Nucleic Acids*. Cambridge University Press. (Chapters 2--3)
+- Rabiner (1989). A tutorial on hidden Markov models and selected applications in speech recognition. *Proceedings of the IEEE* 77:257--286.
+- Eddy (2004). What is a hidden Markov model? *Nature Biotechnology* 22:1315--1316.
+- Needleman \& Wunsch (1970), *J. Mol. Biol.*; Smith \& Waterman (1981), *J. Mol. Biol.*
+- Ernst \& Kellis (2012). ChromHMM. *Nature Methods* 9:215--216.
+- Li, Meyer \& Liu (2005), *Bioinformatics*; Johnson, Liu \& Liu (2009), *Annals of Applied Statistics*
+
+## Summary
+\large
+* Dynamic programming solves big problems from stored optimal sub-problems
+* Needleman--Wunsch aligns whole sequences; Smith--Waterman finds the best local match
+* An HMM: hidden Markov states, each emitting an observation
+* Viterbi finds the best path; forward--backward gives position-by-position probabilities
+* Baum--Welch (EM) learns transitions and emissions from the data alone
+* Next: RNNs replace the discrete hidden state with a learned continuous one
+
+## Python companion
+\Large
+Alignment, Viterbi, forward--backward, and Baum--Welch in `numpy`:
+
+`python/week8/hmm.ipynb`
+
+## Session Info
+\tiny
+```{r session}
+sessionInfo()
+```

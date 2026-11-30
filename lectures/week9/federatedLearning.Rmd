@@ -1,0 +1,262 @@
+---
+title: "Data Federation and Federated Learning"
+author: |
+  | W. Evan Johnson, Ph.D.
+  | Professor, Division of Infectious Disease
+  | Director, Center for Data Science
+  | Associate Director, Center for Biomedical Informatics and Health AI
+  | Rutgers University -- New Jersey Medical School
+date: "`r Sys.Date()`"
+header-includes:
+  - \usepackage{amsmath}
+  - \usepackage{xcolor}
+  - \setbeamercolor{frametitle}{fg=black}
+  - \usepackage{graphicx}
+  - \usebackgroundtemplate{\includegraphics[width=\paperwidth]{fedFigs/RH_template_Page_2.png}}
+  - \addtobeamertemplate{frametitle}{\vspace*{.25in}}{\vspace*{.25in}}
+  - \setbeamerfont{frametitle}{size=\huge}
+  - \usepackage{tikz}
+output:
+  beamer_presentation
+classoption: aspectratio=169
+editor_options:
+  chunk_output_type: console
+tables: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, fig.align = "center", message = FALSE, warning = FALSE)
+img_path <- "fedFigs/"
+```
+
+## Learning objectives
+\Large
+By the end of this lecture you should be able to:
+
+* Explain why biomedical data are often **federated** rather than pooled
+* Compare federated architectures, and exact vs. approximate federated analysis
+* Fit a federated logistic regression that matches the pooled fit
+* Explain why site heterogeneity and privacy are the hard parts
+
+# Data federation
+
+## Why not just pool the data?
+\large
+The biggest biomedical questions need data from **many sites**, but:
+
+- **Privacy laws** (HIPAA, GDPR) and IRBs restrict sharing patient-level data
+- **Data sovereignty:** countries and institutions want to keep control of their own data
+- **Size and logistics:** imaging and genomic data are huge to move
+- **Trust:** sites worry about how their data will be used
+
+\vspace{0.1cm}
+\large
+Example: **RePORT International**, multi-country TB cohorts with shared protocols but data held locally.
+
+## What is federation?
+\Large
+- A **federated database** connects independent databases into a single virtual environment, without physically integrating them
+- **Federated learning/analysis:** the **model travels to the data**; only summaries or model updates come back
+- Users interact with the system **as if it were one data source**; each site keeps **ownership**
+
+## Key features
+\Large
+- Seamless, integrated access to distributed data
+- Participating sites keep **control** of their data
+- A common query layer avoids repeated data transfers
+- **Standardized metadata** gives consistent definitions across sites
+- Scales as new sites join
+
+## Architectures: hierarchical (centralized)
+\center
+![](fedFigs/gtb_6.png){height=55%}
+
+\begin{minipage}{0.62\textwidth}\centering
+\small
+A central server sends the model out, collects local updates, and aggregates them.
+\end{minipage}
+
+
+## Architectures: decentralized
+\center
+![](fedFigs/gtb_7.png){height=55%}
+
+\begin{minipage}{0.62\textwidth}\centering
+\small
+Sites share models directly with each other (peer to peer); no single trusted server.
+\end{minipage}
+
+
+## A federated platform for RePORT
+\center
+![](fedFigs/gtb_5.png){width=61%}
+
+# Federated analysis
+
+## Two kinds of federated analysis
+\Large
+1. **Exact:** the model depends on the data only through **sums** that sites can compute locally (linear models, GLMs, many tests). The federated fit **equals** the pooled fit.
+2. **Approximate:** for complex models (neural networks, boosted trees), sites train locally and a server **averages** the models (**FedAvg**).
+
+## Exact: linear regression
+\Large
+The least-squares solution needs only two sums over people:
+$$\hat\beta = (X^TX)^{-1}X^Ty = \Big(\sum_{k} X_k^TX_k\Big)^{-1} \sum_{k} X_k^Ty_k$$
+
+- Each site $k$ sends $X_k^TX_k$ ($p \times p$) and $X_k^Ty_k$ ($p \times 1$)
+- The server adds them up: **identical** to the pooled fit
+- No patient-level data ever leaves a site
+
+## Exact: logistic regression
+\Large
+No closed form, but **Newton--Raphson** also needs only sums. At each iteration:
+
+1. Server sends current $\beta$ to all sites
+2. Each site returns its gradient $g_k = X_k^T(y_k - p_k)$ and Hessian $H_k = X_k^T W_k X_k$
+3. Server updates $\beta \leftarrow \beta + \big(\sum_k H_k\big)^{-1} \sum_k g_k$
+
+Repeat until convergence: the **same answer as** `glm()` on the pooled data.
+
+## Example: three "hospitals" in NHANES
+Diabetes in NHANES adults, split into three sites with **different age mixes**:
+
+\footnotesize
+```{r sites}
+nh <- read.csv("nhanes_adults.csv")
+nh$y <- as.numeric(nh$Diabetes == "Yes")
+nh$Male <- as.numeric(nh$Gender == "male")
+set.seed(1)
+p_site <- cbind(1, 1 + (nh$Age > 45), 1 + 2 * (nh$Age > 60))  # older people -> site 3
+nh$site <- apply(p_site, 1, function(w) sample(1:3, 1, prob = w))
+sites <- split(nh, nh$site)
+sapply(sites, function(d) c(n = nrow(d), mean_age = round(mean(d$Age)),
+                            diabetes = round(mean(d$y), 3)))
+```
+
+## Federated logistic regression in R
+\footnotesize
+```{r fed-glm}
+X_of <- function(d) cbind(1, d$Age, d$BMI, d$BPSysAve, d$Male)
+
+site_update <- function(d, beta){          # runs AT the site; returns only sums
+  X <- X_of(d); p <- plogis(X %*% beta)
+  list(g = t(X) %*% (d$y - p),             # gradient   (5 x 1)
+       H = t(X) %*% (X * as.vector(p * (1 - p))))   # Hessian (5 x 5)
+}
+
+beta <- rep(0, 5)
+for(iter in 1:25){                         # runs at the SERVER
+  ups  <- lapply(sites, site_update, beta = beta)
+  step <- solve(Reduce(`+`, lapply(ups, `[[`, "H")),
+                Reduce(`+`, lapply(ups, `[[`, "g")))
+  beta <- beta + as.vector(step)
+  if(max(abs(step)) < 1e-10) break
+}
+iter
+```
+
+## Federated = pooled
+\small
+```{r compare}
+f <- y ~ Age + BMI + BPSysAve + Male
+pooled <- coef(glm(f, family = binomial, data = nh))
+local  <- sapply(sites, function(d) coef(glm(f, family = binomial, data = d)))
+n_k    <- sapply(sites, nrow)
+avg    <- local %*% (n_k / sum(n_k))        # average of local fits
+round(cbind(pooled, federated = beta, avg_of_sites = avg[, 1],
+            site1_only = local[, 1]), 4)
+```
+
+\normalsize
+Federated = pooled, exactly; averaged or single-site fits are not.
+
+## Approximate: federated averaging (FedAvg)
+\Large
+For neural networks and other complex models (McMahan et al., 2017):
+
+1. Server sends the current global model to the sites
+2. Each site trains for a few epochs **on its own data**
+3. Sites send back updated weights
+4. Server averages them, weighted by site sample size $n_k$: $\;w \leftarrow \sum_k \frac{n_k}{n} w_k$
+5. Repeat
+
+## The hard part: heterogeneity
+\Large
+Sites differ (data are **not IID**):
+
+- Different **populations** (age, disease prevalence, ancestry)
+- Different **protocols, platforms, and coding** (batch effects!)
+- Different **sample sizes**
+
+\vspace{0.1cm}
+Consequences: slower convergence, models that fit large sites best, and poor transfer to new sites.
+
+## Fixing heterogeneity
+\Large
+- **Harmonize first:** shared data dictionaries and standardized metadata
+- **Adjust for site/batch effects:** ComBat and ComBat-seq (Johnson et al., 2007; Zhang et al., 2020); federated versions keep data local
+- **Model the sites:** random site effects, or **multi-source domain adaptation**
+
+## Multi-source domain adaptation
+\center
+![](fedFigs/gtb_17.png){height=50%}
+
+\begin{minipage}{0.62\textwidth}\centering
+\small
+Learn how each training study relates to the target, and \textbf{weight} studies accordingly.
+\end{minipage}
+
+
+## Multi-source domain adaptation: TB
+\center
+![](fedFigs/gtb_18.png){height=49%}
+
+\begin{minipage}{0.62\textwidth}\centering
+\small
+Weighting studies by similarity to the target site (domain weights) beats equal weighting.
+\end{minipage}
+
+
+## Federated foundation models
+\center
+![](fedFigs/gtb_11.png){height=45%}
+
+\begin{minipage}{0.62\textwidth}\centering
+\small
+Large pretrained models fine-tuned at each site with \textbf{parameter-efficient} methods (e.g., LoRA); only the small updates are shared.
+\end{minipage}
+
+
+## Federation is not automatically private
+\Large
+- Model updates can **leak** information: membership inference, reconstructing inputs from gradients
+- Summaries from a **tiny** site can reveal individuals
+- Defenses: **minimum cell sizes**, **secure aggregation** (server sees only the sum), **differential privacy** (add calibrated noise), and full **audit logs**
+- Governance matters as much as math: data use agreements, IRBs, site approval
+
+## Key challenges
+\Large
+- Do sites **want** a federated system? Trust and governance come first
+- It's functionally possible --- is it **conceptually** possible?
+- **Adoption:** will it really streamline analyses?
+- **Funding** and sustainability determine scope
+
+## Summary
+\large
+* Federation brings the analysis to the data: sites keep control; only summaries move
+* GLMs can be fit **exactly** from site-level sums (federated Newton--Raphson)
+* Complex models use FedAvg; site heterogeneity is the main challenge
+* Harmonize, adjust for site effects, or weight sources (domain adaptation)
+* Federation is not automatically private: add secure aggregation, DP, and governance
+
+## Python companion
+\Large
+Federated logistic regression (Newton--Raphson and averaging) in `numpy`:
+
+`python/week9/federatedLearning.ipynb`
+
+## Session Info
+\tiny
+```{r session}
+sessionInfo()
+```

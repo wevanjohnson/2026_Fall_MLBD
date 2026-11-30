@@ -16,6 +16,11 @@ This course is taught in R. These notebooks follow the R lectures section by sec
 | 6 | [gradientBoost.ipynb](week6/gradientBoost.ipynb) | `lectures/week6/gradientBoost.Rmd` |
 | 7 | [explainableAI.ipynb](week7/explainableAI.ipynb) | `lectures/week7/explainableAI.Rmd` |
 | 7 | [neuralNet.ipynb](week7/neuralNet.ipynb) | `lectures/week7/neuralNet.Rmd` |
+| 8 | [nnArchitectures.ipynb](week8/nnArchitectures.ipynb) | `lectures/week8/nnArchitectures.Rmd` |
+| 8 | [hmm.ipynb](week8/hmm.ipynb) | `lectures/week8/hmm.Rmd` |
+| 8 | [transformers.ipynb](week8/transformers.ipynb) | `lectures/week8/transformers.Rmd` |
+| 9 | [agenticAI.ipynb](week9/agenticAI.ipynb) | `lectures/week9/agenticAI.Rmd` |
+| 9 | [federatedLearning.ipynb](week9/federatedLearning.ipynb) | `lectures/week9/federatedLearning.Rmd` |
 
 ## Setup
 From the repo root, create a virtual environment and install the requirements:

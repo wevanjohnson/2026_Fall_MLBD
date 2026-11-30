@@ -1,0 +1,288 @@
+---
+title: "Convolutional Neural Networks"
+author: |
+  | W. Evan Johnson, Ph.D.
+  | Professor, Division of Infectious Disease
+  | Director, Center for Data Science
+  | Associate Director, Center for Biomedical Informatics and Health AI
+  | Rutgers University -- New Jersey Medical School
+date: "`r Sys.Date()`"
+header-includes:
+  - \usepackage{amsmath}
+  - \usepackage{xcolor}
+  - \setbeamercolor{frametitle}{fg=black}
+  - \usepackage{graphicx}
+  - \usebackgroundtemplate{\includegraphics[width=\paperwidth]{archFigs/RH_template_Page_2.png}}
+  - \addtobeamertemplate{frametitle}{\vspace*{.25in}}{\vspace*{.25in}}
+  - \setbeamerfont{frametitle}{size=\huge}
+  - \usepackage{tikz}
+output:
+  beamer_presentation
+classoption: aspectratio=169
+editor_options:
+  chunk_output_type: console
+tables: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, fig.align = "center", message = FALSE, warning = FALSE)
+img_path <- "archFigs/"
+show_img <- function(m, main = ""){
+  image(t(m[nrow(m):1, ]), col = gray.colors(64, start = 1, end = 0),
+        axes = FALSE, main = main, asp = 1)
+}
+```
+
+## Learning objectives
+\Large
+By the end of this lecture you should be able to:
+
+* Explain why images need a different architecture than an MLP
+* Compute a convolution and a max pooling by hand
+* Work out output sizes from kernel size, stride, and padding
+* Describe a typical CNN and how it is trained (augmentation, transfer learning)
+* Give examples of CNNs in biomedicine, and their pitfalls
+
+## Why not just use an MLP?
+\Large
+A modest $224 \times 224$ color image has $224 \times 224 \times 3 = 150{,}528$ inputs.
+
+- One fully connected layer with 1,000 neurons: **150 million** weights
+- An MLP ignores **spatial structure**: neighboring pixels belong together
+- A tumor in the top-left and the bottom-right corner would need to be learned **separately**
+
+## The CNN idea
+\Large
+A **CNN** is specialized for **grid-like data** such as images:
+
+- Small **filters (kernels)** with **shared weights** slide across the input $\rightarrow$ **feature maps**
+- A pattern is detected **wherever it appears** (translation equivariance; pooling adds approximate invariance)
+- Far fewer weights than a fully connected MLP: a built-in **regularization**
+- **Filters are learned** from data, not hand-engineered
+
+## A typical CNN
+\center
+![](archFigs/Typical_cnn.png){width=85%}
+
+\large
+Convolution + ReLU $\rightarrow$ pooling, repeated; then **flatten** $\rightarrow$ fully connected layers $\rightarrow$ softmax.
+
+# Convolution by hand
+
+## A tiny image
+A $12 \times 12$ image of the letter "T" (1 = ink, 0 = background):
+
+\footnotesize
+```{r img, fig.show='hide'}
+img <- matrix(0, 12, 12)
+img[3:4, 2:11] <- 1    # top bar
+img[5:11, 6:7] <- 1    # stem
+show_img(img, "Input image")
+```
+
+```{r img-plot, echo=FALSE, out.width="28%", fig.width=3, fig.height=3}
+par(mar = c(0, 0, 2, 0)); show_img(img, "Input image")
+```
+
+## Convolution
+\large
+Slide a $3 \times 3$ **filter** $K$ over the image. At each position, multiply element-wise and sum:
+$$(I * K)_{ij} = \sum_{a=1}^{3}\sum_{b=1}^{3} I_{i+a-1,\, j+b-1}\, K_{ab}$$
+
+\footnotesize
+```{r conv}
+conv2d <- function(I, K){
+  k <- nrow(K); n <- nrow(I) - k + 1; m <- ncol(I) - k + 1
+  out <- matrix(0, n, m)
+  for(i in 1:n) for(j in 1:m) out[i, j] <- sum(I[i:(i+k-1), j:(j+k-1)] * K)
+  out
+}
+```
+
+\normalsize
+(Strictly this is *cross-correlation*; deep-learning libraries call it convolution.)
+
+## Two edge-detecting filters
+\footnotesize
+```{r filters}
+K_vert  <- matrix(c(1, 0, -1), 3, 3, byrow = TRUE)   # responds to vertical edges
+K_horiz <- t(K_vert)                                 # responds to horizontal edges
+K_vert
+f_vert  <- conv2d(img, K_vert)
+f_horiz <- conv2d(img, K_horiz)
+dim(f_vert)
+```
+
+## Feature maps
+Each filter lights up a different part of the "T":
+
+```{r feature-maps, echo=FALSE, out.width="72%", fig.width=9, fig.height=3}
+par(mfrow = c(1, 3), mar = c(0, 0, 2, 0))
+show_img(img, "Input")
+show_img(abs(f_vert), "Vertical-edge filter")
+show_img(abs(f_horiz), "Horizontal-edge filter")
+```
+
+\large
+A CNN **learns** its filters' numbers by backpropagation, as with any other weights.
+
+## Stride and padding
+\Large
+- **Stride** $s$: how far the filter moves each step
+- **Padding** $p$: zeros added around the border (keeps the size)
+- For an $n \times n$ input and $f \times f$ filter, the output is
+$$\left\lfloor \frac{n + 2p - f}{s} \right\rfloor + 1 \quad \text{on each side}$$
+
+\large
+Our "T": $n = 12$, $f = 3$, $p = 0$, $s = 1$ $\rightarrow$ $10 \times 10$.
+
+## Stride and padding
+\center
+![](archFigs/conv_filter1.png){width=49%} ![](archFigs/conv_filter2.png){width=49%}
+
+## Pooling
+\large
+**Max pooling** keeps the largest value in each window: smaller maps, some robustness to small shifts.
+
+\footnotesize
+```{r pool}
+max_pool <- function(F, size = 2){
+  n <- nrow(F) %/% size; m <- ncol(F) %/% size
+  out <- matrix(0, n, m)
+  for(i in 1:n) for(j in 1:m)
+    out[i, j] <- max(F[(size*(i-1)+1):(size*i), (size*(j-1)+1):(size*j)])
+  out
+}
+dim(max_pool(abs(f_vert)))
+```
+
+## Pooling
+\center
+![](archFigs/Max_pooling.png){width=70%}
+
+## Counting parameters
+\Large
+A convolutional layer's weights don't depend on the image size:
+
+- 64 filters of size $3 \times 3$ on a 3-channel image: $64 \times (3 \cdot 3 \cdot 3 + 1) =$ **`r format(64 * (3*3*3 + 1), big.mark = ",")`** parameters
+- Fully connected, $224 \times 224 \times 3 \rightarrow$ 1,000 neurons: **`r format(1000 * (224*224*3 + 1), big.mark = ",")`** parameters
+
+\vspace{0.2cm}
+**Weight sharing** is what makes deep networks on images feasible.
+
+# From filters to classifiers
+
+## What do the layers learn?
+\Large
+- **Early layers:** edges, colors, textures
+- **Middle layers:** shapes and parts (an eye, a nucleus, a vessel)
+- **Late layers:** whole objects and classes
+
+\center
+![](archFigs/cat_filter1.JPG){width=60%}
+
+## What do the layers learn?
+\center
+![](archFigs/cat_filter2.png){width=85%}
+
+## As a classifier
+\center
+![](archFigs/cat_dog.jpg){width=80%}
+
+## A short history of CNNs
+\Large
+- **1980:** Fukushima's *Neocognitron*, inspired by the visual cortex
+- **1998:** LeCun's **LeNet-5** reads handwritten digits (bank checks)
+- **2012:** **AlexNet** wins ImageNet by a wide margin (GPUs, ReLU, dropout)
+- **2015:** **ResNet**: "skip connections" make 100+ layer networks trainable
+- **2015:** **U-Net**: segmentation of biomedical images
+
+## Training CNNs in practice
+\Large
+- **Lots of labeled images**, and GPUs
+- **Data augmentation:** flips, rotations, crops, color jitter $\rightarrow$ more training examples, less overfitting
+- **Transfer learning:** start from a network pretrained on millions of everyday images (ImageNet), and **fine-tune** it on a few thousand medical images
+- **Regularization:** dropout, weight decay, early stopping (as before)
+
+## A CNN in R (keras3)
+\scriptsize
+```{r keras, eval=FALSE}
+library(keras3)                       # install.packages("keras3"); keras3::install_keras()
+mnist <- dataset_mnist()              # 60,000 handwritten digits, 28 x 28
+x_train <- array_reshape(mnist$train$x / 255, c(60000, 28, 28, 1))
+x_test  <- array_reshape(mnist$test$x / 255,  c(10000, 28, 28, 1))
+
+model <- keras_model_sequential(input_shape = c(28, 28, 1)) |>
+  layer_conv_2d(filters = 32, kernel_size = c(3, 3), activation = "relu") |>
+  layer_max_pooling_2d(pool_size = c(2, 2)) |>
+  layer_conv_2d(filters = 64, kernel_size = c(3, 3), activation = "relu") |>
+  layer_max_pooling_2d(pool_size = c(2, 2)) |>
+  layer_flatten() |>
+  layer_dropout(rate = 0.5) |>
+  layer_dense(units = 10, activation = "softmax")
+
+model |> compile(loss = "sparse_categorical_crossentropy",
+                 optimizer = "adam", metrics = "accuracy")
+model |> fit(x_train, mnist$train$y, epochs = 5, batch_size = 128,
+             validation_split = 0.1)
+model |> evaluate(x_test, mnist$test$y)   # about 99% test accuracy
+```
+
+## The same model, layer by layer
+\large
+| Layer | Output size | Parameters |
+| :--- | :--- | ---: |
+| Input | $28 \times 28 \times 1$ | 0 |
+| Conv $3\times3$, 32 filters | $26 \times 26 \times 32$ | `r 32 * (3*3*1 + 1)` |
+| Max pool $2\times2$ | $13 \times 13 \times 32$ | 0 |
+| Conv $3\times3$, 64 filters | $11 \times 11 \times 64$ | `r format(64 * (3*3*32 + 1), big.mark = ",")` |
+| Max pool $2\times2$ | $5 \times 5 \times 64$ | 0 |
+| Flatten + dense (10) | 10 | `r format(10 * (5*5*64 + 1), big.mark = ",")` |
+
+\normalsize
+About 35,000 parameters in total. (`summary(model)` prints this table.)
+
+# CNNs in biomedicine
+
+## CNNs in biomedicine: images
+\large
+- **Ophthalmology:** diabetic retinopathy from retinal photographs (Gulshan et al., *JAMA* 2016)
+- **Dermatology:** skin cancer classification at dermatologist level (Esteva et al., *Nature* 2017)
+- **Pathology:** lung cancer subtypes, and even some mutations, from H\&E slides (Coudray et al., *Nature Medicine* 2018)
+- **Radiology:** chest X-rays, CT, MRI; **segmentation** of organs and tumors (U-Net)
+
+## CNNs in biomedicine: sequences
+\Large
+Convolution works in **one dimension** too:
+
+- DNA as a $4 \times L$ one-hot "image" (A, C, G, T)
+- Filters act like learned **motifs** (e.g., transcription factor binding sites)
+- **DeepSEA** (Zhou \& Troyanskaya, *Nature Methods* 2015) and **Basset** (Kelley et al., *Genome Research* 2016) predict chromatin features and variant effects from sequence
+
+## Pitfalls
+\Large
+- **Shortcut learning:** chest X-ray models partly learned *which hospital* an image came from (Zech et al., *PLOS Medicine* 2018)
+- **Distribution shift:** new scanners, stains, or populations (batch effects, again!)
+- **Explain the predictions:** saliency maps and **Grad-CAM** highlight the pixels driving a prediction
+- Validate on **external** data before trusting a model clinically
+
+## Summary
+\large
+* MLPs don't scale to images and ignore spatial structure
+* Convolution slides small learned filters over the image $\rightarrow$ feature maps
+* Stride, padding, and pooling control the size of each layer
+* Weight sharing keeps the parameter count small
+* Augmentation and transfer learning make CNNs work on modest medical data sets
+* CNNs read images and sequences; watch for shortcuts and distribution shift
+
+## Python companion
+\Large
+Convolution and pooling by hand (`numpy`), and a small CNN on handwritten digits (`PyTorch`):
+
+`python/week8/nnArchitectures.ipynb`
+
+## Session Info
+\tiny
+```{r session}
+sessionInfo()
+```

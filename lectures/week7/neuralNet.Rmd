@@ -67,8 +67,7 @@ By the end of this lecture you should be able to:
 * Describe an artificial neuron: weights, bias, activation function
 * Explain how a network learns: loss, backpropagation, gradient descent
 * Fit and tune a multilayer perceptron in R (`neuralnet`, `nnet` via `caret`)
-* Explain what convolutional and recurrent networks add, and why
-* Describe the key idea of transformers: attention
+* Explain why deep learning shines on large, unstructured data
 
 ## A quick map of "AI"
 \Large
@@ -87,6 +86,18 @@ Where do neural networks fit in the broader AI landscape?
 \vspace{0.3cm}
 Everything we build today --- including the neural networks in this lecture --- is **Narrow AI**.
 
+## A note on terminology: "Super Intelligence"
+\large
+**Executive Order 14434** (Sept. 29, 2026) directs federal agencies to say **"Super Intelligence" (SI)** instead of "Artificial Intelligence" (AI).
+
+- Its definition of SI is the **existing legal definition of AI** (15 U.S.C. 9401): the *same* technologies, renamed
+- In AI research, **superintelligence** means a *hypothetical* system that surpasses humans across virtually all domains --- which does not exist
+- So "SI" in a federal document is **not** superintelligence in a research paper
+
+\vspace{0.2cm}
+\normalsize
+Lesson for scientists: a new **label** doesn't change what a model can do. Always check the **definition** behind the word.
+
 ## Real (human) intelligence
 \Large
 The ability to think, choose, create, understand meaning, and act with moral responsibility:
@@ -97,6 +108,13 @@ The ability to think, choose, create, understand meaning, and act with moral res
 - **Understanding meaning**
 - **Empathy and relationships**
 - **Spiritual capacity**
+
+## AI vs. real intelligence
+\Large
+- **Generative AI** recombines patterns it has seen: it produces **output**, not **meaning**
+- **Agentic AI** takes actions, but has no **agency**: responsibility stays with the person who set it up. *Delegation is not abdication.*
+- **AI is not neutral**: it learns from human-created data, so it **inherits** our biases and blind spots
+- **Humans** --- builders and users --- stay responsible for what AI does
 
 ##
 \vfill
@@ -200,7 +218,7 @@ Training means finding the **weights** that make predictions match the data:
 \end{center}
 \vfill
 
-## The chain rule
+## The chain rule: when will I ever use this?
 \center
 ![](nnFigs/chain_rule.jpeg){width=70%}
 
@@ -256,6 +274,27 @@ nn <- neuralnet(Placed ~ TKS + CSS, data = df, hidden = 3,
 plot(nn, rep = "best", information = FALSE, show.weights = FALSE)
 ```
 
+## A toy example: the fitted weights
+:::::: {.columns}
+::: {.column width="50%"}
+```{r toy-nn-weights, echo=FALSE, out.width="100%", fig.height=4.5, fig.width=6}
+NeuralNetTools::plotnet(nn, pos_col = "darkgreen", neg_col = "darkred",
+                        circle_cex = 4, cex_val = 1.1, alpha_val = 0.9)
+```
+\scriptsize Line width = $|$weight$|$; green = positive, red = negative.
+:::
+::: {.column width="50%"}
+\scriptsize
+```{r toy-nn-wtable, echo=FALSE, comment=""}
+w <- nn$weights[[which.min(nn$result.matrix["error", ])]]
+w1 <- w[[1]]; dimnames(w1) <- list(c("bias", "TKS", "CSS"), paste0("H", 1:3))
+w2 <- w[[2]]; dimnames(w2) <- list(c("bias", paste0("H", 1:3)), "Placed")
+cat("Input -> hidden\n"); print(round(w1, 2))
+cat("\nHidden -> output\n"); print(round(w2, 2))
+```
+:::
+::::::
+
 ## A toy example: job placement
 Predict for three new students; threshold at 0.5:
 
@@ -278,6 +317,29 @@ nn_iris <- neuralnet(Species ~ ., data = iris_s, hidden = 3,
                      linear.output = FALSE)
 plot(nn_iris, rep = "best", information = FALSE, show.weights = FALSE)
 ```
+
+## Iris: the fitted weights
+:::::: {.columns}
+::: {.column width="50%"}
+```{r iris-nn-weights, echo=FALSE, out.width="100%", fig.height=4.5, fig.width=6}
+NeuralNetTools::plotnet(nn_iris, pos_col = "darkgreen", neg_col = "darkred",
+                        circle_cex = 4, cex_val = 0.9, alpha_val = 0.9,
+                        x_names = c("Sep.L", "Sep.W", "Pet.L", "Pet.W"),
+                        y_names = c("setosa", "versic.", "virgin."))
+```
+\scriptsize Line width = $|$weight$|$; green = positive, red = negative.
+:::
+::: {.column width="50%"}
+\scriptsize
+```{r iris-nn-wtable, echo=FALSE, comment=""}
+w <- nn_iris$weights[[which.min(nn_iris$result.matrix["error", ])]]
+w1 <- w[[1]]; dimnames(w1) <- list(c("bias", "Sep.L", "Sep.W", "Pet.L", "Pet.W"), paste0("H", 1:3))
+w2 <- w[[2]]; dimnames(w2) <- list(c("bias", paste0("H", 1:3)), c("setosa", "versic.", "virgin."))
+cat("Input -> hidden\n"); print(round(w1, 1))
+cat("\nHidden -> output\n"); print(round(w2, 1))
+```
+:::
+::::::
 
 ## Tuning with caret: `nnet`
 \large
@@ -351,130 +413,40 @@ Test AUC $\approx$ the SVMs (0.92--0.93), with **strong weight decay** chosen. W
 \normalsize
 Others: LSTM/GRU, sequence-to-sequence, radial basis function networks, autoencoders, transformers.
 
-## Convolutional neural networks
+## AI should amplify, not replace
 \Large
-A **CNN** is specialized for **grid-like data** such as images:
+- Doctors + AI = better diagnoses
+- Researchers + AI = faster discovery
+- Engineers + AI = safer systems
 
-- Small **filters (kernels)** with **shared weights** slide across the input $\rightarrow$ **feature maps**
-- A pattern is detected **wherever it appears** (translation equivariance; pooling adds approximate invariance)
-- Far fewer weights than a fully connected MLP: a built-in **regularization**
+\vspace{0.2cm}
+**Using AI to learn is smart. Using AI to avoid learning is dangerous.**
 
-## Convolutional neural networks
-\Large
-- **Filters are learned** from data, not hand-engineered
-- Early layers find edges; later layers find shapes and objects
-- Uses: medical imaging, pathology slides, video, genomic sequences
-
-\center
-![](nnFigs/Typical_cnn.png){width=70%}
-
-## Convolutional neural networks
-\Large
-**Pooling** (here, max pooling) shrinks each feature map:
-\center
-![](nnFigs/Max_pooling.png){width=70%}
-
-## Convolutional neural networks
-\Large
-A sliding (overlapping) filter: **kernel**, **stride**, and **padding**:
-\center
-![](nnFigs/conv_filter1.png){width=49%} ![](nnFigs/conv_filter2.png){width=49%}
-
-## Convolutional neural networks
-\Large
-Now applying this to cats:
-\center
-![](nnFigs/cat_filter1.JPG){width=80%}
-
-## Convolutional neural networks
-\Large
-More realistically:
-\center
-![](nnFigs/cat_filter2.png)
-
-## Convolutional neural networks
-\Large
-And as a classifier:
-\center
-![](nnFigs/cat_dog.jpg){width=80%}
-
-## Recurrent neural networks
-\Large
-- For **sequential data**: text, time series, speech, sequences
-- Standard networks assume **independent inputs**, but sequences have **dependencies**: in *"The cat sat on the \_\_\_"*, you need the previous words
-- A **hidden state** carries memory from one step to the next
-
-## RNN architecture
-\Large
-The same weights are applied at every time step $t$:
-
-- Input: $x_t$
-- Hidden state: $h_t = f(W x_t + U h_{t-1} + b)$
-- Output: $y_t = g(V h_t + c)$
-
-## Diagram of an RNN (unrolled)
-\center
-![](nnFigs/RNN-unrolled.png)
-
-## Challenges of RNNs
-\Large
-- **Vanishing/exploding gradients**: backpropagating through many time steps multiplies many derivatives
-- Hard to learn long-range dependencies
-- Fixes: **LSTM** (long short-term memory) and **GRU** (gated recurrent unit) cells
-
-## RNN for language translation
-![](nnFigs/recurrent_nn_1.png)
-
-## RNN for language translation
-\center
-![](nnFigs/recurrent_nn.png)
-
-## RNN for language translation
-\center
-![](nnFigs/recurrent_nn_encoder.png){width=80%}
-
-## RNN for language translation
-\center
-![](nnFigs/recurrent_nn_decoder.png){height=62%}
-
-## From RNNs to transformers
-\Large
-- RNNs process a sequence **one step at a time**: slow, and memory fades
-- **Transformers** process the **entire sequence at once**, using **attention**
-- Introduced in *"Attention Is All You Need"* (Vaswani et al., 2017)
-
-## Transformers: encoder--decoder
-\center
-![](nnFigs/gpt_autocomplete.png){width=75%}
-
-## Key idea: attention
-\Large
-- Each token **looks at every other token** and decides which ones matter
-- Example: in translation, each output word attends to the relevant source words
-- For queries $Q$, keys $K$, values $V$:
-$$\text{Attention}(Q, K, V) = \text{softmax}\left( \frac{QK^T}{\sqrt{d_k}} \right) V$$
-
-## Transformer architecture
+\vspace{0.2cm}
 \large
-- **Multi-head** self-attention: several attention "heads" learn different relationships
-- **Positional encoding** adds word order (there is no recurrence)
-- Each block: attention + feedforward network, with residual connections and layer normalization
-- Original transformer: **encoder + decoder** (translation). **BERT**: encoder only. **GPT**: decoder only.
+*The danger of AI isn't that machines will become too smart --- it's that humans might stop thinking.*
 
-## Transformer architecture
-\center
-![](nnFigs/transformers.png){height=70%}
-
-## GPT: a very advanced autocomplete
+## Using AI responsibly
 \Large
-**GPT** = **G**enerative **P**retrained **T**ransformer. At its core, it predicts the next word (token):
+Before you use (or build) an AI tool, ask:
 
-- Looks at **all** the previous words at once
-- Assigns **probabilities** to possible next words
-- Picks a likely next word, then repeats
+- Does this **help** people, or **replace** them?
+- Does it **reduce** harm, or **hide** it?
+- Can I **check** the answer?
+- Am I still **responsible** for the outcome? (Yes.)
 
-\vspace{0.1cm}
-More on generative AI and LLMs in the coming weeks.
+\vspace{0.2cm}
+*Tools don't choose good or evil --- people do.*
+
+## Coming up: CNNs and transformers
+\Large
+Next, two architectures behind modern AI:
+
+- **Convolutional and recurrent networks** (CNNs, RNNs): images, pathology slides, sequences
+- **Transformers**: attention, and the large language models behind ChatGPT
+
+\vspace{0.2cm}
+`lectures/week8/nnArchitectures.Rmd` and `lectures/week8/transformers.Rmd`
 
 ## Summary
 \large
@@ -482,8 +454,8 @@ More on generative AI and LLMs in the coming weeks.
 * Training: a loss, backpropagation (chain rule), and gradient descent
 * Networks overfit easily: weight decay, early stopping, dropout; tune by CV
 * On small tabular data (TB NanoString), an MLP matched but didn't beat SVMs
-* CNNs share filters across images; RNNs carry memory along sequences
-* Transformers replace recurrence with attention: the basis of today's LLMs
+* Deep learning shines with large data sets of images, sequences, and text
+* AI is a tool: it amplifies human intelligence, and humans stay responsible
 
 ## Python companion
 \Large

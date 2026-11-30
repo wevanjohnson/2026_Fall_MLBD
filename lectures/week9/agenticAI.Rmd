@@ -1,0 +1,359 @@
+---
+title: "The Evolution of AI: Predictive, Generative, and Agentic"
+author: |
+  | W. Evan Johnson, Ph.D.
+  | Professor, Division of Infectious Disease
+  | Director, Center for Data Science
+  | Associate Director, Center for Biomedical Informatics and Health AI
+  | Rutgers University -- New Jersey Medical School
+date: "`r Sys.Date()`"
+header-includes:
+  - \usepackage{amsmath}
+  - \usepackage{xcolor}
+  - \setbeamercolor{frametitle}{fg=black}
+  - \usepackage{graphicx}
+  - \usebackgroundtemplate{\includegraphics[width=\paperwidth]{agentFigs/RH_template_Page_2.png}}
+  - \addtobeamertemplate{frametitle}{\vspace*{.25in}}{\vspace*{.25in}}
+  - \setbeamerfont{frametitle}{size=\huge}
+  - \usepackage{tikz}
+output:
+  beamer_presentation
+classoption: aspectratio=169
+editor_options:
+  chunk_output_type: console
+tables: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, fig.align = "center", message = FALSE, warning = FALSE)
+img_path <- "fedFigs/"
+```
+
+## Learning objectives
+\Large
+By the end of this lecture you should be able to:
+
+* Distinguish predictive, generative, and agentic AI
+* Explain what makes an AI system an **agent**
+* Describe the agent loop: plan, call tools, observe, repeat
+* Explain tool use, retrieval (RAG), memory, and multi-agent systems
+* Design human review and safety checks for an analysis agent
+* Use AI agents for your own analyses responsibly
+
+# From prediction to agency
+
+## A timeline of AI capabilities
+\large
+| | **1. Predictive AI** | **2. Generative AI** | **3. Agentic AI** |
+| :--- | :--- | :--- | :--- |
+| Goal | forecast and classify | create and ideate | act and solve |
+| Focus | historical data $\rightarrow$ predictions or categories | learned patterns $\rightarrow$ new content (text, images, code) | autonomous decisions and tool use for multi-step goals |
+
+## Predictive, generative, agentic
+\large
+- **Predictive AI** (everything in this course so far): maps inputs to classes or values by minimizing prediction error. *"Based on the past, what is likely to happen next?"*
+- **Generative AI:** learns the **distribution** of the data and samples new examples: LLMs (next-token prediction), diffusion models (remove noise step by step to create images). *"Create something new that looks like what you've seen."*
+- **Agentic AI:** perceives, reasons, and **acts** toward a goal: plans multi-step work, uses tools, and loops (act $\rightarrow$ observe $\rightarrow$ correct). *It doesn't just talk; it does.*
+
+## Comparing the three
+\small
+| | **Predictive AI** | **Generative AI** | **Agentic AI** |
+| :--- | :--- | :--- | :--- |
+| Primary goal | accuracy, classification | content, human-like response | task completion |
+| Interaction | input $\rightarrow$ class/value | prompt $\rightarrow$ response | goal $\rightarrow$ multi-step workflow |
+| Output | numbers, labels, probabilities | text, images, audio, code | completed tasks, API calls, file edits |
+| Reasoning | statistical associations | pattern matching, probability | planning, reflection, tool selection |
+
+\vspace{0.2cm}
+\normalsize
+Each wave **builds on** the last: agents use generative models, which learn by prediction.
+
+# What is an AI agent?
+
+## From chatbots to agents
+\center
+![](agentFigs/gtb_20.png){width=69%}
+
+## The architecture of agency
+\Large
+- **Perception:** gather information (read a file, browse a page, receive a prompt)
+- **Reasoning (the brain):** usually an LLM; breaks the goal into a plan, chooses tools, reflects on past outputs
+- **Action (tools):** APIs, calculators, code interpreters that change or retrieve things
+- **Memory:** what it has done and learned so far
+
+## What makes an agent?
+\center
+![](agentFigs/gtb_21.png){width=65%}
+
+\begin{minipage}{0.62\textwidth}\centering
+\small
+\textbf{Goal $\rightarrow$ act $\rightarrow$ observe $\rightarrow$ update}, repeated. The LLM plans; \textbf{tools} act.
+\end{minipage}
+
+## How tool use works
+\large
+The LLM never runs anything itself:
+
+1. The app tells the LLM which **tools** exist (name, description, arguments)
+2. The LLM replies with a structured **request**, e.g. `fit_logistic(x = c("Age", "BMI"))`
+3. The app **runs** the function and returns the result
+4. The LLM reads the result and decides what to do next
+
+\vspace{0.1cm}
+\large
+Open standards such as the **Model Context Protocol** (MCP) let any AI app connect to tools and data sources.
+
+## Giving an LLM tools
+\center
+![](agentFigs/gtb_25.png){width=59%}
+
+\begin{minipage}{0.62\textwidth}\centering
+\small
+\textbf{Function calling:} search, databases, code execution, domain packages (limma, edgeR, DESeq2, Seurat). \textbf{RAG} retrieves documents before answering.
+\end{minipage}
+
+## The ReAct loop
+\Large
+**Re**ason + **Act** (Yao et al., 2023):
+
+1. **Think:** what do I need next?
+2. **Act:** call a tool (query the data dictionary, run R code)
+3. **Observe:** read the output or error message
+4. Repeat until done; **debug** by reading errors
+
+\vspace{0.1cm}
+This is how coding assistants write, run, and fix analysis code.
+
+## Inside an analysis agent
+\center
+![](agentFigs/gtb_26.png){width=72%}
+
+\begin{minipage}{0.62\textwidth}\centering\small
+Tasks (and data) in; the LLM writes R/Python; an \textbf{executor} runs it; errors feed back to the LLM to \textbf{debug} (ReAct).
+\end{minipage}
+
+## A toy agent in R
+The "LLM" here is a stand-in that follows a script, so we can see the loop itself:
+
+\scriptsize
+```{r toy-agent-setup}
+nh <- read.csv("nhanes_adults.csv"); nh$y <- as.numeric(nh$Diabetes == "Yes")
+tools <- list(                                    # what the agent can DO
+  list_variables = function(args) head(names(nh), 8),
+  summarize      = function(args) summary(nh[[args$var]]),
+  fit_logistic   = function(args) round(coef(summary(
+                     glm(reformulate(args$x, "y"), binomial, data = nh)))[, c(1, 4)], 4))
+
+fake_llm <- function(goal, history){              # stand-in for the "brain"
+  switch(as.character(length(history)),
+    "0" = list(think = "Which variables exist?",
+               tool = "list_variables", args = list()),
+    "1" = list(think = "BMI looks relevant; check it.",
+               tool = "summarize", args = list(var = "BMI")),
+    "2" = list(think = "Fit diabetes ~ Age + BMI.",
+               tool = "fit_logistic", args = list(x = c("Age", "BMI"))),
+    list(think = "Both associated with diabetes; report.", tool = NULL))
+}
+```
+
+## A toy agent in R: the loop
+\small
+```{r toy-agent-run, eval=FALSE}
+goal <- "What predicts diabetes in NHANES adults?"; history <- list()
+repeat {
+  step <- fake_llm(goal, history)                 # THINK
+  cat("THINK:", step$think, "\n")
+  if (is.null(step$tool)) break
+  obs <- tools[[step$tool]](step$args)            # ACT
+  cat("ACT:  ", step$tool, "\n"); print(obs)       # OBSERVE
+  history <- c(history, list(obs))
+}
+```
+
+## A toy agent in R: the output
+\scriptsize
+```{r toy-agent-out, echo=FALSE, comment=""}
+goal <- "What predicts diabetes in NHANES adults?"; history <- list()
+repeat {
+  step <- fake_llm(goal, history)                 # THINK
+  cat("THINK:", step$think, "\n")
+  if (is.null(step$tool)) break
+  obs <- tools[[step$tool]](step$args)            # ACT
+  cat("ACT:  ", step$tool, "\n"); print(obs)       # OBSERVE
+  history <- c(history, list(obs))
+}
+```
+
+## Memory and planning
+\Large
+- **Short-term memory:** the conversation so far (limited by the context window)
+- **Long-term memory:** notes, files, or a database the agent can search later
+- **Planning:** break a goal into steps; revise the plan when a step fails
+- **Reflection:** ask the model to check its own output before moving on
+
+## Multi-agent systems
+\center
+![](agentFigs/gtb_27.png){width=65%}
+
+\begin{minipage}{0.62\textwidth}\centering
+\small
+Specialized agents (clinical data, sequencing, imaging, EHR), coordinated by a ``manager.'' Humans shift from \textbf{operator} to \textbf{manager} of agents.
+\end{minipage}
+
+## Agents in biomedical research
+\large
+- **Coding agents** write, run, and debug analysis code (e.g., Claude Code, GitHub Copilot)
+- **Literature agents** search, read, and summarize papers, with citations
+- **AI co-scientist** (Google, 2025): agents that generate and debate research hypotheses
+- **Data analysis agents** for complex cohort studies (next: RePORT India)
+- **Clinical:** chart abstraction, coding, and trial matching from EHR text
+
+# Case study: an analysis agent for RePORT India
+
+## Example analyses from RePORT India
+\center
+![](agentFigs/ind_7.png){width=80%}
+
+\begin{minipage}{0.62\textwidth}\centering\small
+Published analyses with known results: the targets the agent must reproduce.
+\end{minipage}
+
+## A generalized agentic framework
+\center
+![](agentFigs/ind_2.png){width=69%}
+
+## The study-aware research agent
+\center
+![](agentFigs/ind_3.png){width=65%}
+
+\begin{minipage}{0.62\textwidth}\centering
+\small
+The LLM is the brain; \textbf{study metadata} (variable definitions, design, visits) keeps it grounded.
+\end{minipage}
+
+
+## The framework
+\center
+![](agentFigs/ind_5.png){height=57%}
+
+## Human review at key decision points
+\center
+![](agentFigs/ind_4.png){width=69%}
+
+\begin{minipage}{0.62\textwidth}\centering
+\small
+The agent automates execution; \textbf{investigators control the science}.
+\end{minipage}
+
+
+## A multi-agent version
+\center
+![](agentFigs/nih_11.png){height=52%}
+
+\begin{minipage}{0.62\textwidth}\centering\small
+A master agent routes each step to specialists (code generator, executor, results summarizer), with retrieval and human feedback.
+\end{minipage}
+
+## The agent in action
+\center
+![](agentFigs/ind_6.png){height=59%}
+
+## Multi-agent for RePORT: prototype
+\center
+![](agentFigs/nih_12.png){height=70%}
+
+## Data access and privacy
+\large
+- Broad access to **de-identified** data within the approved study scope
+- **No PHI** needed for these analyses
+- The framework and the data are **separate**: participant-level data stay in the secure environment
+- What gets shared is the **analytic system** (agent, tools, workflow, metadata), not the data
+
+## Validation with synthetic data
+\center
+![](agentFigs/ind_10.png){width=69%}
+
+\begin{minipage}{0.62\textwidth}\centering
+\small
+Simulated participants, real study structure, \textbf{known planted signals}: no real patient rows.
+\end{minipage}
+
+
+## Can the agent recover the planted signals?
+\center
+![](agentFigs/ind_11.png){width=65%}
+
+\begin{minipage}{0.62\textwidth}\centering
+\footnotesize
+5/5 directions and 4/5 exact numbers. The miss: the agent \textbf{excluded} a contact whose latent TB status was unknown; the ``answer key'' had used hidden truth. A defensible choice, and the kind a human must review.
+\end{minipage}
+
+
+## Where the two themes meet
+\center
+![](agentFigs/nih_10.png){height=52%}
+
+\begin{minipage}{0.62\textwidth}\centering\small
+Investigators ask in plain language; an LLM writes \textbf{site-local} code using shared metadata; approved code runs in each site's container.
+\end{minipage}
+
+## LLM-generated code with a safe execution layer
+\center
+![](agentFigs/gtb_28.png){width=53%}
+
+\begin{minipage}{0.62\textwidth}\centering
+\small
+Code is reviewed and privacy-checked at a master node, run \textbf{inside} each site, and fully logged; only results return.
+\end{minipage}
+
+## Risks of agents
+\large
+- **Compounding errors:** a wrong early step propagates through the analysis
+- **Hallucinated actions:** calling functions or variables that don't exist
+- **Prompt injection:** instructions hidden in a document or web page hijack the agent
+- **Data leakage:** sending sensitive data to the wrong tool or service
+- **Over-permission:** an agent that can delete or send things will, eventually, by mistake
+
+## Guardrails
+\large
+- **Sandbox** execution; least-privilege access to data and tools
+- **Human approval** for consequential or irreversible steps
+- **Logs and audit trails** for every request, code, and result
+- **Evaluate** on tasks with known answers (synthetic data, published results)
+- *Delegation is not abdication:* the investigator stays responsible
+
+## Using AI tools in your own analyses
+\Large
+- **Never** paste identifiable patient data into public AI tools
+- **Read and run** every line of AI-written code; check that functions and packages exist
+- **Verify results** against a method you trust (a test, a known answer, a plot)
+- Keep code and prompts for **reproducibility**
+- **Disclose** AI use (as in your homework AI statements)
+
+## Key challenges
+\large
+- **Reliability:** agents are impressive but inconsistent; small changes in a prompt can change the answer
+- **Validation:** how do we know an agent's analysis is right?
+- **Reproducibility:** LLM outputs vary run to run; save code, versions, and logs
+- **Adoption and trust:** will investigators (and reviewers) accept agent-driven analyses?
+
+## Summary
+\large
+* An agent = LLM + tools + memory + a loop toward a goal
+* Tools are called through structured requests; the app executes them
+* ReAct: think, act, observe, repeat; multi-agent systems split up the work
+* In sensitive data, agents run code inside sandboxes (or federated sites); only results leave
+* Humans review key decisions; validate agents on known answers
+* Main risks: compounding errors, hallucinated actions, prompt injection, data leakage
+
+## Python companion
+\Large
+The toy agent loop in Python:
+
+`python/week9/agenticAI.ipynb`
+
+## Session Info
+\tiny
+```{r session}
+sessionInfo()
+```
