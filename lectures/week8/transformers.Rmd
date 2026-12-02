@@ -1,5 +1,5 @@
 ---
-title: "Sequence Models: Attention and Transformers"
+title: "Attention and Transformers"
 author: |
   | W. Evan Johnson, Ph.D.
   | Professor, Division of Infectious Disease
@@ -201,11 +201,7 @@ Clear instructions; give \textbf{context} and \textbf{examples} (few-shot); ask 
 
 ## Better prompts: reasoning and context
 \center
-![](tfFigs/cot.png){width=70%}
-
-\begin{minipage}{0.7\textwidth}\small
-\textbf{Chain of thought:} ask the model to reason step by step, or break the task into sub-tasks. \textbf{Context:} give background, relevant data, and examples before the question.
-\end{minipage}
+![](tfFigs/cot.png){width=92%}
 
 ## Retrieval-augmented generation (RAG)
 \Large

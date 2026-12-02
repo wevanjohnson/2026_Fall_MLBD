@@ -41,7 +41,7 @@ By the end of this lecture you should be able to:
 * Compute a convolution and a max pooling by hand
 * Work out output sizes from kernel size, stride, and padding
 * Describe a typical CNN and how it is trained (augmentation, transfer learning)
-* Give examples of CNNs in biomedicine, and their pitfalls
+* Give examples of CNNs in biomedicine (classification and segmentation), and their pitfalls
 * Describe how HMMs and recurrent networks model sequences, and their limits
 
 ## Why not just use an MLP?
@@ -253,6 +253,16 @@ About 35,000 parameters in total. (`summary(model)` prints this table.)
 - **Dermatology:** skin cancer classification at dermatologist level (Esteva et al., *Nature* 2017)
 - **Pathology:** lung cancer subtypes, and even some mutations, from H\&E slides (Coudray et al., *Nature Medicine* 2018)
 - **Radiology:** chest X-rays, CT, MRI; **segmentation** of organs and tumors (U-Net)
+
+## Segmentation: U-Net
+\center
+![](archFigs/unet.png){width=50%}
+
+\begin{minipage}{0.62\textwidth}\small
+\textbf{Segmentation} labels every \textbf{pixel} (tumor or not, nucleus or not). The U-Net shrinks the image to learn \textit{what}, expands it back to find \textit{where}, and skip connections carry fine detail across.
+
+\scriptsize Ronneberger et al., MICCAI 2015. Descendants: \textbf{nnU-Net} (Isensee et al., \textit{Nat. Methods} 2021); \textbf{Cellpose} (Stringer et al., \textit{Nat. Methods} 2021).
+\end{minipage}
 
 ## CNNs in biomedicine: sequences
 \Large

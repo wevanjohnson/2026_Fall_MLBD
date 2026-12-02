@@ -1,0 +1,278 @@
+---
+title: "Generative AI: From Autoencoders to Diffusion and Foundation Models"
+author: |
+  | W. Evan Johnson, Ph.D.
+  | Professor, Division of Infectious Disease
+  | Director, Center for Data Science
+  | Associate Director, Center for Biomedical Informatics and Health AI
+  | Rutgers University -- New Jersey Medical School
+date: "`r Sys.Date()`"
+header-includes:
+  - \usepackage{amsmath}
+  - \usepackage{xcolor}
+  - \setbeamercolor{frametitle}{fg=black}
+  - \usepackage{graphicx}
+  - \usebackgroundtemplate{\includegraphics[width=\paperwidth]{genFigs/RH_template_Page_2.png}}
+  - \addtobeamertemplate{frametitle}{\vspace*{.25in}}{\vspace*{.25in}}
+  - \setbeamerfont{frametitle}{size=\huge}
+  - \usepackage{tikz}
+output:
+  beamer_presentation
+classoption: aspectratio=169
+editor_options:
+  chunk_output_type: console
+tables: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, fig.align = "center", message = FALSE, warning = FALSE)
+img_path <- "genFigs/"
+```
+
+## Learning objectives
+\Large
+By the end of this lecture you should be able to:
+
+* Distinguish generative from discriminative models
+* Describe the four main families: autoregressive, VAE, GAN, diffusion
+* Explain how a diffusion model turns noise into data
+* Define a foundation model and how it is adapted to a task
+* Evaluate biomedical foundation models against simple baselines
+
+## Discriminative vs. generative
+\Large
+- **Discriminative** models learn $p(y \mid x)$: given a patient, which class? (Almost everything in this course so far.)
+- **Generative** models learn $p(x)$ (or $p(x, y)$): what do the data **look like**? Then **sample** new examples.
+
+\vspace{0.2cm}
+You have already seen generative models: Gaussian **mixture** models, **hidden Markov models**, and **LLMs** (next-token prediction).
+
+## Why generate data?
+\Large
+- **Design:** new proteins, antibodies, and drug-like molecules
+- **Synthetic data:** share realistic data, or augment rare classes
+- **Imputation and denoising:** fill in missing or noisy values
+- **Simulation:** "what would this cell look like after this drug?"
+- **Text, images, code:** the generative AI tools you use every day
+
+## Four families of deep generative models
+\small
+| | **How it generates** | **Strengths** | **Weaknesses** |
+| :--- | :--- | :--- | :--- |
+| **Autoregressive** (GPT) | one token at a time, each conditioned on the past | text, code, sequences; exact likelihood | slow, sequential sampling |
+| **VAE** | decode a random code $z \sim N(0, I)$ | smooth code space; fast | blurrier samples |
+| **GAN** | a generator maps noise to data, trained against a critic | sharp images; fast | unstable training; mode collapse |
+| **Diffusion** | start from noise and remove it step by step | highest-quality images; stable training | many steps to sample |
+
+# Recap: autoregressive models and VAEs
+
+## Autoregressive models
+\Large
+Factor the joint distribution with the chain rule:
+$$p(x_1, \ldots, x_n) = \prod_{t=1}^{n} p(x_t \mid x_1, \ldots, x_{t-1})$$
+
+- An LLM is a transformer that models each term (last lecture)
+- The same idea generates **DNA** (Evo; Nguyen et al., *Science* 2024) and **protein** sequences
+
+## VAEs as generators
+\center
+![](genFigs/vae_manifold.png){height=50%}
+
+\begin{minipage}{0.62\textwidth}\centering\small
+From the representation learning lecture: a VAE on the digits, decoding a grid of codes $z$. Sampling $z \sim N(0, I)$ and decoding gives new digits.
+\end{minipage}
+
+# Generative adversarial networks
+
+## The GAN game
+\Large
+Two networks compete (Goodfellow et al., 2014):
+
+- **Generator** $G$: turns random noise $z$ into a fake sample $G(z)$
+- **Discriminator** $D$: tries to tell real samples from fakes
+
+$$\min_G \max_D \; E[\log D(x)] + E[\log(1 - D(G(z)))]$$
+
+\vspace{0.1cm}
+A counterfeiter and a detective: each improves until the fakes are hard to spot.
+
+## A GAN learning three clusters
+\center
+![](genFigs/gan_training.png){width=95%}
+
+\begin{minipage}{0.62\textwidth}\centering\small
+The generator starts as a blob and gradually covers the three clusters (PyTorch; see the Python companion). Training is delicate: the generator may cover only some clusters, called \textbf{mode collapse}.
+\end{minipage}
+
+## GANs in biomedicine
+\Large
+- **Virtual staining:** turn unstained tissue images into H\&E-like images (Rivenson et al., *Nature Biomedical Engineering* 2019)
+- **Stain and scanner normalization** across sites (image-to-image translation, e.g., CycleGAN)
+- **Synthetic EHR data:** medGAN (Choi et al., 2017)
+- **Augmenting** rare classes in imaging data sets
+
+# Diffusion models
+
+## The diffusion idea
+\Large
+- **Forward process:** add a little Gaussian noise, many times, until the data are pure noise (fixed, no learning)
+- **Reverse process:** a network learns to **remove** the noise, one step at a time
+- To generate: start from random noise and run the reverse process
+
+\vspace{0.1cm}
+\normalsize
+Ho et al., 2020 (DDPM); Song et al., 2021 (score-based models).
+
+## The math, briefly
+\large
+Forward, in one jump: with noise schedule $\bar{\alpha}_t$ falling from 1 to 0,
+$$x_t = \sqrt{\bar{\alpha}_t}\, x_0 + \sqrt{1 - \bar{\alpha}_t}\, \epsilon, \qquad \epsilon \sim N(0, I)$$
+
+- Train a network $\epsilon_\theta(x_t, t)$ to **predict the noise** $\epsilon$: just squared error!
+- Predicting the noise is equivalent to learning the **score** $\nabla_x \log p_t(x)$: which direction is "more like real data"
+- Reverse step: move $x_t$ a little along the score, add a little fresh noise, repeat
+
+## Diffusion by hand: the setup
+Three clusters (think three cell types). For a Gaussian mixture the score is known **exactly**:
+
+\scriptsize
+```{r diff-setup}
+set.seed(1)
+mu <- rbind(c(-2, -1), c(2, -1), c(0, 2)); s <- 0.35         # three cluster centers
+x0 <- mu[sample(3, 600, TRUE), ] + matrix(rnorm(1200, sd = s), 600)
+T <- 500; beta <- seq(1e-4, 0.04, length.out = T)            # noise schedule
+alpha <- 1 - beta; abar <- cumprod(alpha)
+
+score <- function(x, t) {             # a network would learn this function
+  m  <- sqrt(abar[t]) * mu                                    # shrunken centers
+  v  <- abar[t] * s^2 + (1 - abar[t])                         # inflated variance
+  d2 <- sapply(1:3, function(j) colSums((t(x) - m[j, ])^2))   # squared distances
+  r  <- exp(-(d2 - apply(d2, 1, min)) / (2 * v)); r <- r / rowSums(r)
+  (r %*% m - x) / v                   # weighted pull toward the nearby clusters
+}
+```
+
+## Diffusion by hand: generating
+\small
+```{r diff-reverse}
+x <- matrix(rnorm(1200), 600)        # start from pure noise
+snaps <- list()
+for (t in T:1) {
+  x <- (x + beta[t] * score(x, t)) / sqrt(alpha[t])     # denoise a little
+  if (t > 1) x <- x + sqrt(beta[t]) * rnorm(1200)       # add fresh noise
+  if (t %in% c(500, 300, 150, 1)) snaps[[paste0("t=", t)]] <- x
+}
+```
+
+\large
+500 small steps turn random noise into new samples from the three clusters.
+
+## Forward: data to noise. Reverse: noise to data
+```{r diff-plot, echo=FALSE, out.width="68%", fig.width=11, fig.height=5}
+par(mfrow = c(2, 4), mar = c(1, 1, 2.5, 1))
+noisy <- function(x0, t) sqrt(abar[t]) * x0 + sqrt(1 - abar[t]) * matrix(rnorm(length(x0)), nrow(x0))
+pl <- function(x, main, col) plot(x, pch = 16, cex = 0.4, col = col, xlim = c(-4, 4), ylim = c(-3.5, 4),
+                                  axes = FALSE, xlab = "", ylab = "", main = main, cex.main = 1.7)
+set.seed(2)
+for (t in c(1, 150, 300, 500)) { pl(noisy(x0, t), paste("forward, t =", t), "grey40"); box(col = "grey") }
+for (k in names(snaps)) { pl(snaps[[k]], paste("reverse,", sub("=", " = ", k)), "#D55E00"); box(col = "grey") }
+```
+
+\begin{minipage}{0.62\textwidth}\centering\small
+Top: noise is added to the real data. Bottom: the reverse process, starting from fresh noise, produces \textbf{new} points with the same three-cluster shape.
+\end{minipage}
+
+## Diffusion in practice
+\Large
+- Real data are not a mixture of Gaussians, so a **neural network** (often a U-Net or a transformer) learns $\epsilon_\theta(x_t, t)$
+- **Conditioning:** give the network a text prompt, a class, or a protein target to steer generation
+- Images: Stable Diffusion (Rombach et al., 2022) works in an autoencoder's code space
+
+## Diffusion in biomedicine
+\Large
+- **Protein design:** RFdiffusion creates new binders and enzymes (Watson et al., *Nature* 2023)
+- **Structure prediction:** AlphaFold 3 generates 3D structures with a diffusion module (Abramson et al., *Nature* 2024)
+- **Medical imaging:** synthetic images for augmentation, denoising, and faster MRI reconstruction
+
+# Foundation models
+
+## What is a foundation model?
+\Large
+A **foundation model** is trained on broad data at scale, usually **self-supervised**, and then **adapted** to many tasks (Bommasani et al., 2021).
+
+- **Pretrain once** (expensive) on unlabeled data
+- **Adapt many times** (cheap) to specific tasks
+- LLMs are the best-known example; biomedicine now has many
+
+## Self-supervised pretraining objectives
+\large
+The labels come from the data itself:
+
+- **Next-token prediction** (GPT): predict what comes next
+- **Masked prediction** (BERT): hide 15\% of the tokens (words, genes, amino acids) and predict them
+- **Contrastive learning** (CLIP; Radford et al., 2021): pull matching pairs (an image and its caption) together, push mismatches apart
+- **Reconstruction** (autoencoders): rebuild the input
+
+## Biomedical foundation models
+\footnotesize
+| **Domain** | **Examples** | **Pretrained on** |
+| :--- | :--- | :--- |
+| Proteins | ESM-2 / ESMFold (Lin et al., *Science* 2023) | millions of protein sequences |
+| DNA | Evo (Nguyen et al., *Science* 2024) | microbial genomes |
+| Single cells | Geneformer (Theodoris et al., *Nature* 2023), scGPT (Cui et al., *Nat. Methods* 2024) | tens of millions of cells |
+| Pathology | UNI (Chen et al., *Nat. Med.* 2024), Prov-GigaPath (Xu et al., *Nature* 2024) | 100,000+ whole-slide images |
+| Clinical text | Med-PaLM (Singhal et al., *Nature* 2023) | general and medical text |
+
+## Adapting a foundation model
+\Large
+From cheapest to most expensive:
+
+1. **Zero-shot:** use it as is (e.g., a prompt, or embeddings with no training)
+2. **Embeddings + a simple model:** extract features, then fit logistic regression, a random forest, \ldots
+3. **Fine-tuning:** update the weights on your labeled data (or LoRA)
+
+\vspace{0.1cm}
+\large
+Option 2 is often the best start: the rest of this course still applies!
+
+## A reality check
+\large
+Bigger is not automatically better:
+
+- **Single-cell foundation models**, used zero-shot, often did **no better** than highly variable genes or scVI for clustering and batch integration (Kedzierska et al., *Genome Biology* 2025)
+- For predicting **gene perturbation effects**, deep learning models did **not outperform** simple linear baselines (Ahlmann-Eltze et al., *Nature Methods* 2025)
+
+\vspace{0.2cm}
+\Large
+Always compare with a **simple baseline** (PCA, a linear model) on **held-out** data.
+
+# Using generative AI responsibly
+
+## Risks
+\large
+- **Hallucination:** fluent but false text, and realistic but false images
+- **Privacy:** models can **memorize** training examples; synthetic data are not automatically private
+- **Fabrication:** generated images and data in papers; detection is hard
+- **Bias:** generated data reproduce the biases of the training data
+- **Evaluation:** "looks realistic" is not "is valid": check generated data against held-out real data and downstream tasks
+- **Cost:** training is expensive in compute, energy, and data
+
+## Summary
+\large
+* Generative models learn $p(x)$ and sample new data; discriminative models learn $p(y \mid x)$
+* Autoregressive models generate token by token; VAEs decode random codes; GANs train a generator against a critic
+* Diffusion models learn to remove noise step by step; the learned score points toward real data
+* Foundation models are pretrained once, self-supervised, and adapted to many tasks
+* Benchmark them against simple baselines, and verify what they generate
+
+## Python companion
+\Large
+A GAN and a trained diffusion model in `PyTorch`, and the exact-score sampler:
+
+`python/week9/generativeModels.ipynb`
+
+## Session Info
+\tiny
+```{r session}
+sessionInfo()
+```

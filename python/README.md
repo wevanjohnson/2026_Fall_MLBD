@@ -19,6 +19,8 @@ This course is taught in R. These notebooks follow the R lectures section by sec
 | 8 | [hmm.ipynb](week8/hmm.ipynb) | `lectures/week8/hmm.Rmd` |
 | 8 | [nnArchitectures.ipynb](week8/nnArchitectures.ipynb) | `lectures/week8/nnArchitectures.Rmd` |
 | 8 | [transformers.ipynb](week8/transformers.ipynb) | `lectures/week8/transformers.Rmd` |
+| 8 | [representationLearning.ipynb](week8/representationLearning.ipynb) | `lectures/week8/representationLearning.Rmd` |
+| 9 | [generativeModels.ipynb](week9/generativeModels.ipynb) | `lectures/week9/generativeModels.Rmd` |
 | 9 | [agenticAI.ipynb](week9/agenticAI.ipynb) | `lectures/week9/agenticAI.Rmd` |
 | 9 | [federatedLearning.ipynb](week9/federatedLearning.ipynb) | `lectures/week9/federatedLearning.Rmd` |
 

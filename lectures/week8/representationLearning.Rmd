@@ -1,0 +1,262 @@
+---
+title: "Representation Learning: Autoencoders and Graph Neural Networks"
+author: |
+  | W. Evan Johnson, Ph.D.
+  | Professor, Division of Infectious Disease
+  | Director, Center for Data Science
+  | Associate Director, Center for Biomedical Informatics and Health AI
+  | Rutgers University -- New Jersey Medical School
+date: "`r Sys.Date()`"
+header-includes:
+  - \usepackage{amsmath}
+  - \usepackage{xcolor}
+  - \setbeamercolor{frametitle}{fg=black}
+  - \usepackage{graphicx}
+  - \usebackgroundtemplate{\includegraphics[width=\paperwidth]{replFigs/RH_template_Page_2.png}}
+  - \addtobeamertemplate{frametitle}{\vspace*{.25in}}{\vspace*{.25in}}
+  - \setbeamerfont{frametitle}{size=\huge}
+  - \usepackage{tikz}
+output:
+  beamer_presentation
+classoption: aspectratio=169
+editor_options:
+  chunk_output_type: console
+tables: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, fig.align = "center", message = FALSE, warning = FALSE)
+img_path <- "replFigs/"
+library(neuralnet)
+```
+
+## Learning objectives
+\Large
+By the end of this lecture you should be able to:
+
+* Explain what an autoencoder learns, and why it needs no labels
+* Show that a linear autoencoder recovers PCA
+* Describe how a variational autoencoder (VAE) differs, and its uses in single-cell data
+* Explain message passing in a graph neural network (GNN)
+* Give biomedical examples of GNNs, and their pitfalls
+
+## What is a representation?
+\Large
+- A **representation** is a new set of features that makes a task easier
+- Hidden layers learn representations: in the iris network, every hidden neuron rediscovered **PC1**
+- PCA found the same direction **without labels**
+- **Representation learning:** let a network learn useful features from the data itself
+
+# Autoencoders
+
+## The autoencoder
+\center
+![](replFigs/autoencoder.png){height=50%}
+
+\begin{minipage}{0.62\textwidth}\centering\small
+The network must reproduce its own input, but only through a narrow \textbf{bottleneck}. To succeed, the code $z$ must keep the most important structure in the data.
+\end{minipage}
+
+## Training an autoencoder
+\Large
+- **Encoder** $z = f(x)$ compresses; **decoder** $\hat{x} = g(z)$ reconstructs
+- Loss: reconstruction error, e.g. $\sum_i \lVert x_i - \hat{x}_i \rVert^2$
+- The **input is the target**: no labels needed (**self-supervised**)
+- Afterward, keep the encoder and use $z$ for plotting, clustering, or as features for another model
+
+## A linear autoencoder is PCA
+\large
+With linear activations and a 2-unit bottleneck, on the scaled iris data:
+
+\footnotesize
+```{r ae-lin}
+X <- scale(as.matrix(iris[, 1:4]))
+colnames(X) <- c("SL", "SW", "PL", "PW")
+d <- as.data.frame(X)
+
+set.seed(2)
+ae <- neuralnet(SL + SW + PL + PW ~ SL + SW + PL + PW, data = d, hidden = 2,
+                act.fct = function(x) x, linear.output = TRUE, stepmax = 1e6)
+Z   <- compute(ae, d)$neurons[[2]][, -1]       # the 2-unit code
+pca <- prcomp(X)
+```
+
+## A linear autoencoder is PCA
+\small
+```{r ae-lin-out}
+# reconstruction error
+c(autoencoder = mean((compute(ae, d)$net.result - X)^2),
+  PCA = mean((pca$x[, 1:2] %*% t(pca$rotation[, 1:2]) - X)^2))
+# how well the 2-unit code predicts each PC
+c(PC1 = summary(lm(pca$x[, 1] ~ Z))$r.squared,
+  PC2 = summary(lm(pca$x[, 2] ~ Z))$r.squared)
+```
+
+\normalsize
+Same error; the code spans **the PCA plane** (Baldi \& Hornik, 1989).
+
+## Nonlinear autoencoders go further
+\center
+![](replFigs/ae_vs_pca_digits.png){width=66%}
+
+\begin{minipage}{0.62\textwidth}\centering\small
+1,797 handwritten digits ($8 \times 8$ = 64 pixels), squeezed to 2 numbers. A deep autoencoder (64--32--16--\textbf{2}--16--32--64) reconstructs better than PCA and separates the digits more cleanly. (PyTorch; see the Python companion.)
+\end{minipage}
+
+## Uses of autoencoders
+\Large
+- **Dimension reduction** and visualization (a nonlinear PCA)
+- **Denoising:** corrupt the input, reconstruct the clean version
+- **Anomaly detection:** train on normal samples; a large reconstruction error flags something unusual (an artifact, a rare cell, a faulty sensor)
+- **Pretraining:** learn features from many unlabeled samples, then train a classifier on few labeled ones
+
+# Variational autoencoders
+
+## From a code to a distribution
+\large
+A **VAE** (Kingma \& Welling, 2014) encodes each sample as a **distribution**, not a point:
+
+- The encoder outputs a mean $\mu(x)$ and variance $\sigma^2(x)$
+- Sample $z = \mu + \sigma \cdot \epsilon$, with $\epsilon \sim N(0, I)$, and decode it
+- Loss = **reconstruction error** + **KL divergence** pulling each $N(\mu, \sigma^2)$ toward $N(0, I)$
+
+\vspace{0.2cm}
+The KL penalty keeps the code space **smooth and filled in**, so any $z$ decodes to something realistic: the VAE is a **generative** model.
+
+## Walking through a VAE's code space
+\center
+![](replFigs/vae_manifold.png){height=50%}
+
+\begin{minipage}{0.62\textwidth}\centering\small
+A VAE with a 2-dimensional code, trained on the digits. Each image is decoded from a point on a grid in $z$: none are real digits, and they morph smoothly from one to the next.
+\end{minipage}
+
+## VAEs for single-cell data: scVI
+\large
+**scVI** (Lopez et al., *Nature Methods* 2018) is a VAE for single-cell RNA-seq counts:
+
+- Decoder outputs a **negative binomial** distribution for each gene (counts, overdispersion, zeros)
+- **Batch** is given to the decoder as a covariate, so the code $z$ is learned **free of batch**
+- One model gives dimension reduction, normalization, imputation, and batch correction
+
+\vspace{0.1cm}
+\normalsize
+Compare **ComBat**: an explicit location/scale model for each gene. scVI learns a nonlinear correction, but is harder to inspect and can remove real biology if batch and biology are confounded.
+
+## Other autoencoders in biomedicine
+\Large
+- **Denoising counts:** DCA (Eraslan et al., *Nature Communications* 2019)
+- **Perturbation prediction:** scGen (Lotfollahi et al., *Nature Methods* 2019) shifts cells in code space to predict drug response
+- **Multi-omics integration:** encode RNA, protein, and chromatin into one shared code (e.g., totalVI, MultiVI)
+
+# Graph neural networks
+
+## Data that are graphs
+\Large
+Many biomedical data are **networks**, not tables, images, or sequences:
+
+- **Molecules:** atoms are nodes, bonds are edges
+- **Protein--protein interaction** and gene regulatory networks
+- **Spatial transcriptomics:** spots or cells linked to their physical neighbors
+- **Knowledge graphs:** drugs, genes, diseases, and their relationships
+- **Patient similarity** networks
+
+## Message passing
+\center
+![](replFigs/message_passing.png){width=85%}
+
+\begin{minipage}{0.62\textwidth}\centering\small
+Each node updates its features from its neighbors. After $k$ rounds, a node "knows" about everything within $k$ steps.
+\end{minipage}
+
+## The graph convolutional network (GCN)
+\large
+One GCN layer (Kipf \& Welling, 2017), for all nodes at once:
+$$H^{(l+1)} = \sigma\left(\hat{A}\, H^{(l)}\, W^{(l)}\right), \qquad \hat{A} = D^{-1/2}(A + I)D^{-1/2}$$
+
+- $A$: adjacency matrix; adding $I$ lets each node keep its own features
+- $\hat{A} H$: a (normalized) **average over neighbors**
+- $W$: learned weights, **shared by all nodes** (like a CNN filter)
+
+\vspace{0.1cm}
+A CNN is a special case: a GNN on the pixel grid.
+
+## Example: simulated spatial transcriptomics
+A $20 \times 20$ grid of spots, a circular "tumor" domain, 10 noisy marker genes:
+
+\scriptsize
+```{r spatial-sim}
+set.seed(1)
+g   <- expand.grid(x = 1:20, y = 1:20)
+dom <- ifelse((g$x - 10.5)^2 + (g$y - 10.5)^2 < 36, "tumor", "stroma")
+X   <- matrix(rnorm(400 * 10), 400, 10) + ifelse(dom == "tumor", 0.6, 0)  # weak signal
+
+A    <- (as.matrix(dist(g)) <= 1.5) * 1         # neighbors (includes self: A + I)
+dinv <- 1 / sqrt(rowSums(A))
+Ahat <- dinv * t(dinv * A)                      # D^(-1/2) (A + I) D^(-1/2)
+H1 <- Ahat %*% X                                # one round of message passing
+H2 <- Ahat %*% H1                               # two rounds
+
+acc <- function(M) { t <- table(kmeans(M, 2, nstart = 20)$cluster, dom)
+                     max(sum(diag(t)), sum(t) - sum(diag(t))) / 400 }
+round(c(raw = acc(X), one_round = acc(H1), two_rounds = acc(H2)), 3)
+```
+
+## Neighbors sharpen the signal
+```{r spatial-plot, echo=FALSE, out.width="66%", fig.width=10, fig.height=3.6}
+set.seed(1)
+par(mfrow = c(1, 3), mar = c(1, 1, 3, 1))
+show <- function(lab, main) {
+  plot(g$x, g$y, pch = 15, cex = 2.2, col = c("#56B4E9", "#D55E00")[factor(lab)],
+       axes = FALSE, xlab = "", ylab = "", main = main, asp = 1, cex.main = 1.6)
+}
+cl_map <- function(M) { cl <- kmeans(M, 2, nstart = 20)$cluster
+  if (mean(cl[dom == "tumor"] == 1) < 0.5) cl <- 3 - cl; c("tumor", "stroma")[cl] }
+show(dom, "True domains")
+show(cl_map(X), paste0("k-means, raw (", round(100 * acc(X)), "%)"))
+show(cl_map(H2), paste0("k-means, 2 rounds (", round(100 * acc(H2)), "%)"))
+```
+
+\begin{minipage}{0.62\textwidth}\centering\small
+No training yet: averaging over neighbors alone removes much of the noise. A real GNN also \textbf{learns} $W$ for a task. This is the idea behind spatial domain methods such as \textbf{SpaGCN} (Hu et al., \textit{Nature Methods} 2021) and \textbf{GraphST} (Long et al., \textit{Nature Communications} 2023).
+\end{minipage}
+
+## What a GNN can predict
+\Large
+- **Node-level:** the cell type or tissue domain of each spot
+- **Edge-level:** does this drug bind this protein? (link prediction)
+- **Graph-level:** is this **molecule** toxic, soluble, antibacterial? (pool the nodes into one vector)
+
+## GNNs in biomedicine
+\large
+- **Antibiotic discovery:** a message-passing network screened over 100 million molecules and found **halicin** (Stokes et al., *Cell* 2020)
+- **Drug repurposing:** TxGNN, on a medical knowledge graph of 17,000 diseases (Huang et al., *Nature Medicine* 2024)
+- **Spatial omics:** tissue domains and cell--cell communication
+- **Protein structure:** AlphaFold2 reasons over pairs of residues, a graph-like representation
+
+## Pitfalls
+\Large
+- **Oversmoothing:** too many rounds and every node looks the same (try more rounds in the example!)
+- **The graph is a modeling choice:** which neighbors, which distance, which edges
+- **Leakage:** connected nodes split across training and test sets share information
+- Results can depend on how molecules or networks are **curated**
+
+## Summary
+\large
+* Autoencoders learn a compressed code by reconstructing their input, with no labels
+* A linear autoencoder spans the PCA subspace; nonlinear ones capture more structure
+* VAEs encode distributions, giving a smooth code space that can generate new samples; scVI applies this to single-cell counts
+* GNNs pass messages between neighbors: $H \leftarrow \sigma(\hat{A} H W)$
+* Graphs fit molecules, networks, and spatial data; watch for oversmoothing and leakage
+
+## Python companion
+\Large
+Autoencoders, a VAE, and a GCN in `PyTorch`:
+
+`python/week8/representationLearning.ipynb`
+
+## Session Info
+\tiny
+```{r session}
+sessionInfo()
+```

@@ -171,14 +171,15 @@ Neural networks and deep learning (Nov 25, 30)
 
 * Feed-forward networks and deep learning
 * Aside: dynamic programming and hidden Markov models (sequence alignment, Viterbi, Baum-Welch)
-* Convolutional and recurrent neural networks
+* Convolutional and recurrent neural networks (including U-Net image segmentation)
 * Attention and transformers
+* Representation learning: autoencoders, variational autoencoders, and graph neural networks
 * Application: biomarker development (revisited)
 
 Modern AI in biomedicine (Dec 2, 7, 9)
 
 * The evolution of AI: predictive, generative, and agentic
-* Generative AI, foundation models, and large language models (LLMs)
+* Generative AI (GANs and diffusion models), foundation models, and large language models (LLMs)
 * Agentic AI and other AI applications
 * Federated learning
 
